@@ -3,1219 +3,367 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<title>用自然语言控制机械臂：OpenClaw × IsaacLab 实战</title>
-<link href="https://fonts.googleapis.com/css2?family=Space+Mono:wght@400;700&family=Noto+Sans+SC:wght@300;400;500;700;900&family=JetBrains+Mono:wght@400;600&display=swap" rel="stylesheet">
-<style>
-  :root {
-    --bg: #0a0b0f;
-    --surface: #111318;
-    --surface2: #181c24;
-    --border: #1e2433;
-    --accent: #00e5ff;
-    --accent2: #7c3aed;
-    --accent3: #f97316;
-    --green: #10b981;
-    --text: #e2e8f0;
-    --text-muted: #64748b;
-    --text-dim: #94a3b8;
-    --glow: rgba(0, 229, 255, 0.15);
-    --glow2: rgba(124, 58, 237, 0.15);
-  }
-
-  * { margin: 0; padding: 0; box-sizing: border-box; }
-
-  body {
-    background: var(--bg);
-    color: var(--text);
-    font-family: 'Noto Sans SC', sans-serif;
-    font-weight: 400;
-    line-height: 1.7;
-    overflow-x: hidden;
-  }
-
-  /* ── ANIMATED GRID BG ── */
-  body::before {
-    content: '';
-    position: fixed;
-    inset: 0;
-    background-image:
-      linear-gradient(rgba(0,229,255,0.03) 1px, transparent 1px),
-      linear-gradient(90deg, rgba(0,229,255,0.03) 1px, transparent 1px);
-    background-size: 60px 60px;
-    pointer-events: none;
-    z-index: 0;
-  }
-
-  /* ── HERO ── */
-  .hero {
-    position: relative;
-    min-height: 100vh;
-    display: flex;
-    flex-direction: column;
-    align-items: center;
-    justify-content: center;
-    text-align: center;
-    padding: 80px 40px;
-    overflow: hidden;
-  }
-
-  .hero::before {
-    content: '';
-    position: absolute;
-    top: -200px; left: 50%;
-    transform: translateX(-50%);
-    width: 800px; height: 800px;
-    background: radial-gradient(circle, rgba(0,229,255,0.08) 0%, rgba(124,58,237,0.06) 40%, transparent 70%);
-    pointer-events: none;
-    animation: pulse 6s ease-in-out infinite;
-  }
-
-  @keyframes pulse {
-    0%, 100% { transform: translateX(-50%) scale(1); opacity: 1; }
-    50% { transform: translateX(-50%) scale(1.1); opacity: 0.7; }
-  }
-
-  .badge {
-    display: inline-flex;
-    align-items: center;
-    gap: 8px;
-    background: rgba(0,229,255,0.08);
-    border: 1px solid rgba(0,229,255,0.25);
-    border-radius: 100px;
-    padding: 6px 18px;
-    font-size: 12px;
-    letter-spacing: 0.12em;
-    text-transform: uppercase;
-    color: var(--accent);
-    margin-bottom: 32px;
-    font-family: 'Space Mono', monospace;
-    animation: fadeUp 0.8s ease forwards;
-    opacity: 0;
-  }
-
-  .badge::before {
-    content: '';
-    width: 6px; height: 6px;
-    background: var(--accent);
-    border-radius: 50%;
-    box-shadow: 0 0 8px var(--accent);
-    animation: blink 1.5s ease-in-out infinite;
-  }
-
-  @keyframes blink {
-    0%, 100% { opacity: 1; }
-    50% { opacity: 0.3; }
-  }
-
-  .hero-title {
-    font-size: clamp(36px, 6vw, 72px);
-    font-weight: 900;
-    line-height: 1.1;
-    margin-bottom: 16px;
-    animation: fadeUp 0.8s 0.1s ease forwards;
-    opacity: 0;
-  }
-
-  .hero-title .line1 {
-    background: linear-gradient(135deg, #ffffff 0%, var(--accent) 100%);
-    -webkit-background-clip: text;
-    -webkit-text-fill-color: transparent;
-    background-clip: text;
-    display: block;
-  }
-
-  .hero-title .line2 {
-    background: linear-gradient(135deg, var(--accent2) 0%, var(--accent) 100%);
-    -webkit-background-clip: text;
-    -webkit-text-fill-color: transparent;
-    background-clip: text;
-    display: block;
-  }
-
-  .hero-sub {
-    font-size: 18px;
-    color: var(--text-dim);
-    max-width: 600px;
-    margin-bottom: 48px;
-    animation: fadeUp 0.8s 0.2s ease forwards;
-    opacity: 0;
-    font-weight: 300;
-  }
-
-  .hero-tags {
-    display: flex;
-    gap: 12px;
-    flex-wrap: wrap;
-    justify-content: center;
-    animation: fadeUp 0.8s 0.3s ease forwards;
-    opacity: 0;
-    margin-bottom: 64px;
-  }
-
-  .tag {
-    background: var(--surface2);
-    border: 1px solid var(--border);
-    border-radius: 8px;
-    padding: 8px 16px;
-    font-size: 13px;
-    color: var(--text-dim);
-    font-family: 'JetBrains Mono', monospace;
-  }
-
-  .tag.accent { border-color: rgba(0,229,255,0.3); color: var(--accent); background: rgba(0,229,255,0.05); }
-  .tag.purple { border-color: rgba(124,58,237,0.3); color: #a78bfa; background: rgba(124,58,237,0.05); }
-  .tag.orange { border-color: rgba(249,115,22,0.3); color: var(--accent3); background: rgba(249,115,22,0.05); }
-
-  @keyframes fadeUp {
-    from { opacity: 0; transform: translateY(20px); }
-    to { opacity: 1; transform: translateY(0); }
-  }
-
-  /* ── ARCH DIAGRAM ── */
-  .arch-card {
-    width: 100%;
-    max-width: 780px;
-    background: var(--surface);
-    border: 1px solid var(--border);
-    border-radius: 20px;
-    padding: 40px;
-    position: relative;
-    overflow: hidden;
-    animation: fadeUp 0.8s 0.4s ease forwards;
-    opacity: 0;
-  }
-
-  .arch-card::before {
-    content: '';
-    position: absolute;
-    top: 0; left: 0; right: 0;
-    height: 2px;
-    background: linear-gradient(90deg, transparent, var(--accent), var(--accent2), transparent);
-  }
-
-  .arch-flow {
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    gap: 0;
-    flex-wrap: wrap;
-    gap: 8px;
-  }
-
-  .arch-node {
-    background: var(--surface2);
-    border: 1px solid var(--border);
-    border-radius: 12px;
-    padding: 16px 24px;
-    text-align: center;
-    min-width: 160px;
-  }
-
-  .arch-node .node-title {
-    font-size: 13px;
-    font-family: 'JetBrains Mono', monospace;
-    color: var(--accent);
-    font-weight: 600;
-    margin-bottom: 4px;
-  }
-
-  .arch-node .node-sub {
-    font-size: 11px;
-    color: var(--text-muted);
-  }
-
-  .arch-node.mac { border-color: rgba(0,229,255,0.3); box-shadow: 0 0 20px rgba(0,229,255,0.08); }
-  .arch-node.win { border-color: rgba(124,58,237,0.3); box-shadow: 0 0 20px rgba(124,58,237,0.08); }
-  .arch-node.sim { border-color: rgba(16,185,129,0.3); box-shadow: 0 0 20px rgba(16,185,129,0.08); }
-
-  .arch-arrow {
-    display: flex;
-    flex-direction: column;
-    align-items: center;
-    gap: 4px;
-    padding: 0 8px;
-  }
-
-  .arch-arrow-line {
-    width: 60px;
-    height: 2px;
-    background: linear-gradient(90deg, var(--accent), var(--accent2));
-    position: relative;
-  }
-
-  .arch-arrow-line::after {
-    content: '▶';
-    position: absolute;
-    right: -6px; top: -8px;
-    font-size: 10px;
-    color: var(--accent2);
-  }
-
-  .arch-arrow-label {
-    font-size: 10px;
-    color: var(--text-muted);
-    font-family: 'JetBrains Mono', monospace;
-    white-space: nowrap;
-  }
-
-  /* ── MAIN CONTENT ── */
-  .container {
-    max-width: 900px;
-    margin: 0 auto;
-    padding: 0 40px 120px;
-    position: relative;
-    z-index: 1;
-  }
-
-  /* ── SECTION ── */
-  .section {
-    margin-bottom: 80px;
-  }
-
-  .section-header {
-    display: flex;
-    align-items: center;
-    gap: 16px;
-    margin-bottom: 40px;
-  }
-
-  .section-num {
-    width: 48px; height: 48px;
-    background: linear-gradient(135deg, var(--accent2), var(--accent));
-    border-radius: 12px;
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    font-family: 'Space Mono', monospace;
-    font-weight: 700;
-    font-size: 16px;
-    color: #000;
-    flex-shrink: 0;
-    box-shadow: 0 0 24px rgba(0,229,255,0.3);
-  }
-
-  .section-title {
-    font-size: 28px;
-    font-weight: 700;
-    background: linear-gradient(135deg, #fff 0%, var(--text-dim) 100%);
-    -webkit-background-clip: text;
-    -webkit-text-fill-color: transparent;
-    background-clip: text;
-  }
-
-  /* ── STEP CARD ── */
-  .step-card {
-    background: var(--surface);
-    border: 1px solid var(--border);
-    border-radius: 16px;
-    padding: 32px;
-    margin-bottom: 20px;
-    position: relative;
-    transition: border-color 0.3s, box-shadow 0.3s;
-  }
-
-  .step-card:hover {
-    border-color: rgba(0,229,255,0.2);
-    box-shadow: 0 0 40px rgba(0,229,255,0.05);
-  }
-
-  .step-card-title {
-    font-size: 16px;
-    font-weight: 700;
-    color: var(--accent);
-    margin-bottom: 12px;
-    font-family: 'Space Mono', monospace;
-    display: flex;
-    align-items: center;
-    gap: 10px;
-  }
-
-  .step-card-title::before {
-    content: '';
-    width: 3px; height: 16px;
-    background: var(--accent);
-    border-radius: 2px;
-    box-shadow: 0 0 8px var(--accent);
-  }
-
-  p {
-    color: var(--text-dim);
-    margin-bottom: 16px;
-    font-size: 15px;
-  }
-
-  /* ── CODE BLOCK ── */
-  .code-wrap {
-    background: #070910;
-    border: 1px solid #1a1f2e;
-    border-radius: 12px;
-    overflow: hidden;
-    margin: 20px 0;
-    position: relative;
-  }
-
-  .code-header {
-    background: #0d1017;
-    border-bottom: 1px solid #1a1f2e;
-    padding: 10px 18px;
-    display: flex;
-    align-items: center;
-    gap: 8px;
-  }
-
-  .code-dot {
-    width: 10px; height: 10px;
-    border-radius: 50%;
-  }
-  .code-dot.red   { background: #ff5f57; }
-  .code-dot.yellow{ background: #febc2e; }
-  .code-dot.green { background: #28c840; }
-
-  .code-lang {
-    margin-left: auto;
-    font-size: 11px;
-    color: var(--text-muted);
-    font-family: 'JetBrains Mono', monospace;
-    text-transform: uppercase;
-    letter-spacing: 0.1em;
-  }
-
-  pre {
-    padding: 24px;
-    overflow-x: auto;
-    font-family: 'JetBrains Mono', monospace;
-    font-size: 13px;
-    line-height: 1.7;
-    color: #c9d1d9;
-  }
-
-  /* syntax colors */
-  .kw  { color: #ff7b72; }
-  .str { color: #a5d6ff; }
-  .cmt { color: #8b949e; font-style: italic; }
-  .fn  { color: #d2a8ff; }
-  .num { color: #79c0ff; }
-  .dec { color: #ffa657; }
-  .cls { color: #e3b341; }
-
-  /* ── TABLE ── */
-  .table-wrap {
-    overflow-x: auto;
-    margin: 20px 0;
-    border-radius: 12px;
-    border: 1px solid var(--border);
-  }
-
-  table {
-    width: 100%;
-    border-collapse: collapse;
-    font-size: 14px;
-  }
-
-  thead tr {
-    background: var(--surface2);
-  }
-
-  th {
-    padding: 14px 20px;
-    text-align: left;
-    font-family: 'Space Mono', monospace;
-    font-size: 11px;
-    text-transform: uppercase;
-    letter-spacing: 0.1em;
-    color: var(--accent);
-    border-bottom: 1px solid var(--border);
-    font-weight: 700;
-  }
-
-  td {
-    padding: 12px 20px;
-    color: var(--text-dim);
-    border-bottom: 1px solid rgba(255,255,255,0.04);
-    vertical-align: top;
-  }
-
-  td:first-child {
-    font-family: 'JetBrains Mono', monospace;
-    font-size: 13px;
-    color: var(--accent3);
-  }
-
-  tr:last-child td { border-bottom: none; }
-  tr:hover td { background: rgba(255,255,255,0.02); }
-
-  /* ── CALLOUT ── */
-  .callout {
-    border-radius: 12px;
-    padding: 20px 24px;
-    margin: 20px 0;
-    display: flex;
-    gap: 16px;
-    align-items: flex-start;
-    font-size: 14px;
-    line-height: 1.6;
-  }
-
-  .callout.info {
-    background: rgba(0,229,255,0.06);
-    border: 1px solid rgba(0,229,255,0.2);
-    color: var(--accent);
-  }
-
-  .callout.warn {
-    background: rgba(249,115,22,0.06);
-    border: 1px solid rgba(249,115,22,0.2);
-    color: var(--accent3);
-  }
-
-  .callout.success {
-    background: rgba(16,185,129,0.06);
-    border: 1px solid rgba(16,185,129,0.2);
-    color: var(--green);
-  }
-
-  .callout-icon { font-size: 18px; flex-shrink: 0; margin-top: 1px; }
-  .callout-body { color: var(--text-dim); }
-  .callout-body strong { color: inherit; }
-
-  /* ── JOINT TABLE SPECIAL ── */
-  .joint-table td:nth-child(2) { color: #c084fc; }
-  .joint-table td:nth-child(3) { color: var(--text-dim); }
-  .joint-table td:nth-child(4) {
-    font-family: 'JetBrains Mono', monospace;
-    font-size: 12px;
-    color: var(--green);
-  }
-
-  /* ── CHECKLIST ── */
-  .checklist {
-    list-style: none;
-    margin: 16px 0;
-  }
-
-  .checklist li {
-    display: flex;
-    gap: 12px;
-    align-items: flex-start;
-    padding: 10px 0;
-    color: var(--text-dim);
-    font-size: 14px;
-    border-bottom: 1px solid rgba(255,255,255,0.04);
-  }
-
-  .checklist li:last-child { border-bottom: none; }
-
-  .checklist li::before {
-    content: '→';
-    color: var(--accent);
-    font-family: 'Space Mono', monospace;
-    flex-shrink: 0;
-    margin-top: 1px;
-  }
-
-  /* ── DIVIDER ── */
-  .divider {
-    height: 1px;
-    background: linear-gradient(90deg, transparent, var(--border), transparent);
-    margin: 60px 0;
-  }
-
-  /* ── FAQ ── */
-  .faq-item {
-    background: var(--surface);
-    border: 1px solid var(--border);
-    border-radius: 12px;
-    overflow: hidden;
-    margin-bottom: 12px;
-    transition: border-color 0.2s;
-  }
-
-  .faq-item:hover { border-color: rgba(124,58,237,0.3); }
-
-  .faq-q {
-    padding: 20px 24px;
-    display: flex;
-    justify-content: space-between;
-    align-items: center;
-    cursor: pointer;
-    font-size: 15px;
-    font-weight: 500;
-    color: var(--text);
-  }
-
-  .faq-q::after {
-    content: '+';
-    color: var(--accent2);
-    font-size: 20px;
-    font-weight: 300;
-    font-family: 'Space Mono', monospace;
-    flex-shrink: 0;
-  }
-
-  .faq-a {
-    padding: 0 24px 20px;
-    color: var(--text-muted);
-    font-size: 14px;
-    line-height: 1.7;
-    border-top: 1px solid var(--border);
-    display: none;
-  }
-
-  .faq-item.open .faq-a { display: block; padding-top: 16px; }
-  .faq-item.open .faq-q::after { content: '−'; }
-  .faq-item.open { border-color: rgba(124,58,237,0.3); }
-
-  /* ── EXTENSION CARDS ── */
-  .ext-grid {
-    display: grid;
-    grid-template-columns: repeat(auto-fit, minmax(260px, 1fr));
-    gap: 16px;
-    margin-top: 24px;
-  }
-
-  .ext-card {
-    background: var(--surface);
-    border: 1px solid var(--border);
-    border-radius: 16px;
-    padding: 28px;
-    position: relative;
-    overflow: hidden;
-    transition: transform 0.3s, border-color 0.3s;
-  }
-
-  .ext-card:hover { transform: translateY(-4px); }
-  .ext-card:nth-child(1) { border-top: 3px solid var(--accent); }
-  .ext-card:nth-child(2) { border-top: 3px solid var(--accent2); }
-  .ext-card:nth-child(3) { border-top: 3px solid var(--accent3); }
-
-  .ext-icon { font-size: 32px; margin-bottom: 16px; display: block; }
-  .ext-title {
-    font-size: 16px;
-    font-weight: 700;
-    color: var(--text);
-    margin-bottom: 8px;
-  }
-  .ext-desc { font-size: 13px; color: var(--text-muted); line-height: 1.6; }
-
-  /* ── FOOTER ── */
-  .footer {
-    text-align: center;
-    padding: 60px 40px;
-    color: var(--text-muted);
-    font-size: 13px;
-    position: relative;
-    z-index: 1;
-    border-top: 1px solid var(--border);
-  }
-
-  .footer-logo {
-    font-family: 'Space Mono', monospace;
-    font-size: 20px;
-    font-weight: 700;
-    background: linear-gradient(135deg, var(--accent), var(--accent2));
-    -webkit-background-clip: text;
-    -webkit-text-fill-color: transparent;
-    background-clip: text;
-    margin-bottom: 12px;
-  }
-
-  /* ── INLINE CODE ── */
-  code {
-    font-family: 'JetBrains Mono', monospace;
-    font-size: 12px;
-    background: rgba(0,229,255,0.08);
-    border: 1px solid rgba(0,229,255,0.15);
-    padding: 2px 7px;
-    border-radius: 4px;
-    color: var(--accent);
-  }
-
-  /* ── SCROLLBAR ── */
-  ::-webkit-scrollbar { width: 6px; height: 6px; }
-  ::-webkit-scrollbar-track { background: var(--bg); }
-  ::-webkit-scrollbar-thumb { background: var(--border); border-radius: 3px; }
-  ::-webkit-scrollbar-thumb:hover { background: #2a3348; }
-
-  /* ── SECTION GLOW LINE ── */
-  .section::before {
-    content: '';
-    display: block;
-    width: 60px;
-    height: 3px;
-    background: linear-gradient(90deg, var(--accent), var(--accent2));
-    border-radius: 2px;
-    margin-bottom: 40px;
-    box-shadow: 0 0 12px rgba(0,229,255,0.4);
-  }
-</style>
+<title>微信公众号文章</title>
 </head>
 <body>
-
-<!-- ═══════════════ HERO ═══════════════ -->
-<section class="hero">
-  <div class="badge">实战教程 · 已验证</div>
-
-  <h1 class="hero-title">
-    <span class="line1">用自然语言控制机械臂</span>
-    <span class="line2">OpenClaw × IsaacLab</span>
-  </h1>
-
-  <p class="hero-sub">
-    Mac 发出一句话，跨设备驱动 Franka Panda 仿真机械臂运动。<br>
-    完整方案 · 全部代码 · 零废话
-  </p>
-
-  <div class="hero-tags">
-    <span class="tag accent">OpenClaw Agent</span>
-    <span class="tag purple">IsaacLab</span>
-    <span class="tag orange">Franka Panda</span>
-    <span class="tag">FastAPI</span>
-    <span class="tag">局域网 HTTP</span>
-    <span class="tag">Python</span>
-  </div>
-
-  <!-- Architecture Diagram -->
-  <div class="arch-card">
-    <div class="arch-flow">
-      <div class="arch-node mac">
-        <div class="node-title">Mac</div>
-        <div class="node-sub">OpenClaw Agent<br>自然语言输入</div>
-      </div>
-      <div class="arch-arrow">
-        <div class="arch-arrow-line"></div>
-        <div class="arch-arrow-label">HTTP POST<br>局域网</div>
-      </div>
-      <div class="arch-node win">
-        <div class="node-title">Windows</div>
-        <div class="node-sub">FastAPI Server<br>Queue 调度</div>
-      </div>
-      <div class="arch-arrow">
-        <div class="arch-arrow-line"></div>
-        <div class="arch-arrow-label">env.step()<br>直接调用</div>
-      </div>
-      <div class="arch-node sim">
-        <div class="node-title">IsaacLab</div>
-        <div class="node-sub">Franka Panda<br>仿真执行</div>
-      </div>
-    </div>
-  </div>
+<section style="font-family: PingFangSC-regular, sans-serif; font-size: 16px; color: #000; line-height: 1.5em; word-break: break-word; overflow-wrap: break-word; padding: 0 10px;">
+<h1 style="font-size: 24px; color: #000; font-weight: bold; display: block; margin: 30px 0 15px;">用自然语言控制机械臂：OpenClaw × IsaacLab 跨设备实战</h1>
+<blockquote style="margin: 20px 0; padding: 10px 10px 10px 20px; border-left: 3px solid rgba(0,0,0,0.4); background-color: rgba(0,0,0,0.05); font-size: 15px; line-height: 1.8em; color: #000;"><p style="color: #000; font-size: 15px; line-height: 1.8em; text-align: left; margin: 0; padding: 8px 0;"><strong style="color: #ef7060; font-weight: bold;">方案背景</strong>：Mac 上运行 OpenClaw AI Agent，通过局域网 HTTP 接口，实时控制 Windows 电脑上 IsaacLab 仿真环境中的 Franka Panda 机械臂。整套链路已验证跑通，本文还原完整步骤。</p></blockquote>
+<hr style="border: none; border-top: 1px solid #000; margin: 10px 0; height: 1px;"/>
+<h2 style="margin:30px 0 15px;"><span style="display: inline-block; font-size: 18px; color: #fff; background-color: #212122; line-height: 2.4em; padding: 0 30px 0 15px; border-radius: 0 40px 40px 0; font-weight: bold; margin: 30px 0 15px;">一、整体架构</span></h2>
+<div style="border-radius: 5px; box-shadow: rgba(0,0,0,0.55) 0px 2px 10px; margin: 10px 0; overflow: hidden; background: #282c34;"><span style="display: block; height: 30px; width: 100%; background-color: #282c34; background-image: url(https://files.mdnice.com/user/3441/876cad08-0422-409d-bb5a-08afec5da8ee.svg); background-size: 40px; background-repeat: no-repeat; background-position: 10px 10px;"></span><div style="padding: 16px; background: #282c34; border-radius: 0 0 5px 5px; overflow-x: auto;"><section style="color: #abb2bf; font-family: Consolas, Monaco, Menlo, monospace; font-size: 12px; line-height: 1.8em; white-space: nowrap; display: block; min-height: 1.8em;"><span style="color:#e6c07b;">Mac</span>（<span style="color:#e6c07b;">OpenClaw</span> <span style="color:#e6c07b;">Agent</span>）</section>
+<section style="color: #abb2bf; font-family: Consolas, Monaco, Menlo, monospace; font-size: 12px; line-height: 1.8em; white-space: nowrap; display: block; min-height: 1.8em;">&nbsp;&nbsp;用户说：<span style="color:#98c379;">"把机械臂抬起来"</span></section>
+<section style="color: #abb2bf; font-family: Consolas, Monaco, Menlo, monospace; font-size: 12px; line-height: 1.8em; white-space: nowrap; display: block; min-height: 1.8em;">&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;↓ 自然语言 → <span style="color:#e6c07b;">LLM</span> 解析 → 结构化 <span style="color:#e6c07b;">JSON</span></section>
+<section style="color: #abb2bf; font-family: Consolas, Monaco, Menlo, monospace; font-size: 12px; line-height: 1.8em; white-space: nowrap; display: block; min-height: 1.8em;">&nbsp;&nbsp;<span style="color:#e6c07b;">HTTP</span> <span style="color:#e6c07b;">POST</span>  ──── 局域网 ────▶  <span style="color:#e6c07b;">Windows</span>（<span style="color:#e6c07b;">FastAPI</span> <span style="color:#e6c07b;">Server</span>）</section>
+<section style="color: #abb2bf; font-family: Consolas, Monaco, Menlo, monospace; font-size: 12px; line-height: 1.8em; white-space: nowrap; display: block; min-height: 1.8em;">&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;↓ 放入 <span style="color:#e6c07b;">Queue</span></section>
+<section style="color: #abb2bf; font-family: Consolas, Monaco, Menlo, monospace; font-size: 12px; line-height: 1.8em; white-space: nowrap; display: block; min-height: 1.8em;">&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;<span style="color:#e6c07b;">IsaacLab</span> 仿真主循环</section>
+<section style="color: #abb2bf; font-family: Consolas, Monaco, Menlo, monospace; font-size: 12px; line-height: 1.8em; white-space: nowrap; display: block; min-height: 1.8em;">&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;env.<span style="color:#61aeee;">step</span>(action)</section>
+<section style="color: #abb2bf; font-family: Consolas, Monaco, Menlo, monospace; font-size: 12px; line-height: 1.8em; white-space: nowrap; display: block; min-height: 1.8em;">&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;↓</section>
+<section style="color: #abb2bf; font-family: Consolas, Monaco, Menlo, monospace; font-size: 12px; line-height: 1.8em; white-space: nowrap; display: block; min-height: 1.8em;">&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;<span style="color:#e6c07b;">Franka</span> <span style="color:#e6c07b;">Panda</span> 仿真执行</section></div></div>
+<p style="color: #000; font-size: 15px; line-height: 1.8em; text-align: left; margin: 0; padding: 8px 0;"><strong style="color: #ef7060; font-weight: bold;">为什么这样设计？</strong></p>
+<p style="color: #000; font-size: 15px; line-height: 1.8em; text-align: left; margin: 0; padding: 8px 0;">IsaacLab 仿真循环是同步阻塞的，FastAPI 是异步的，两者不能在同一线程。解决方法很简单：主线程跑仿真，子线程跑 FastAPI，通过 Python 标准库 <code style="color: #ef7060; font-size: 14px; background-color: rgba(27,31,35,0.05); margin: 0 2px; padding: 2px 4px; border-radius: 4px; font-family: 'Operator Mono', Consolas, Monaco, Menlo, monospace; word-break: break-all;">queue.Queue</code> 通信，零额外依赖。</p>
+<hr style="border: none; border-top: 1px solid #000; margin: 10px 0; height: 1px;"/>
+<h2 style="margin:30px 0 15px;"><span style="display: inline-block; font-size: 18px; color: #fff; background-color: #212122; line-height: 2.4em; padding: 0 30px 0 15px; border-radius: 0 40px 40px 0; font-weight: bold; margin: 30px 0 15px;">二、所需环境</span></h2>
+<div style="overflow-x:auto;margin:10px 0;"><table style="border-collapse: collapse; width: 100%; margin: 10px 0;"><thead><tr><th style="color: #000; font-size: 15px; font-weight: bold; background-color: #f0f0f0; border: 1px solid rgba(204,204,204,0.4); padding: 5px 10px; min-width: 85px; text-align: left;">设备</th><th style="color: #000; font-size: 15px; font-weight: bold; background-color: #f0f0f0; border: 1px solid rgba(204,204,204,0.4); padding: 5px 10px; min-width: 85px; text-align: left;">系统</th><th style="color: #000; font-size: 15px; font-weight: bold; background-color: #f0f0f0; border: 1px solid rgba(204,204,204,0.4); padding: 5px 10px; min-width: 85px; text-align: left;">所需软件</th></tr></thead><tbody><tr style="background-color:#fff;"><td style="color: #000; font-size: 15px; border: 1px solid rgba(204,204,204,0.4); padding: 5px 10px; min-width: 85px;">Mac</td><td style="color: #000; font-size: 15px; border: 1px solid rgba(204,204,204,0.4); padding: 5px 10px; min-width: 85px;">macOS</td><td style="color: #000; font-size: 15px; border: 1px solid rgba(204,204,204,0.4); padding: 5px 10px; min-width: 85px;">OpenClaw（npm 全局安装）</td></tr><tr style="background-color:#f8f8f8;"><td style="color: #000; font-size: 15px; border: 1px solid rgba(204,204,204,0.4); padding: 5px 10px; min-width: 85px; background-color: #f8f8f8;">Windows 台式机</td><td style="color: #000; font-size: 15px; border: 1px solid rgba(204,204,204,0.4); padding: 5px 10px; min-width: 85px; background-color: #f8f8f8;">Windows 11</td><td style="color: #000; font-size: 15px; border: 1px solid rgba(204,204,204,0.4); padding: 5px 10px; min-width: 85px; background-color: #f8f8f8;">IsaacLab（conda 环境）、FastAPI、uvicorn</td></tr></tbody></table></div>
+<p style="color: #000; font-size: 15px; line-height: 1.8em; text-align: left; margin: 0; padding: 8px 0;">两台设备接入同一局域网（WiFi 或有线均可）。<strong style="color: #ef7060; font-weight: bold;">注意：测试期间关掉 VPN</strong>，VPN 会劫持路由导致局域网设备互不可见。</p>
+<hr style="border: none; border-top: 1px solid #000; margin: 10px 0; height: 1px;"/>
+<h2 style="margin:30px 0 15px;"><span style="display: inline-block; font-size: 18px; color: #fff; background-color: #212122; line-height: 2.4em; padding: 0 30px 0 15px; border-radius: 0 40px 40px 0; font-weight: bold; margin: 30px 0 15px;">三、Windows 端：IsaacLab HTTP Server</span></h2>
+<h3 style="font-size: 18px; color: #595959; font-weight: bold; border-top: 2px solid #212122; padding: 4px 6px 0; margin: 30px 0 15px; display: block;">3.1 安装依赖</h3>
+<div style="border-radius: 5px; box-shadow: rgba(0,0,0,0.55) 0px 2px 10px; margin: 10px 0; overflow: hidden; background: #282c34;"><span style="display: block; height: 30px; width: 100%; background-color: #282c34; background-image: url(https://files.mdnice.com/user/3441/876cad08-0422-409d-bb5a-08afec5da8ee.svg); background-size: 40px; background-repeat: no-repeat; background-position: 10px 10px;"></span><div style="padding: 16px; background: #282c34; border-radius: 0 0 5px 5px; overflow-x: auto;"><section style="color: #abb2bf; font-family: Consolas, Monaco, Menlo, monospace; font-size: 12px; line-height: 1.8em; white-space: nowrap; display: block; min-height: 1.8em;"><span style="color:#c678dd;">conda</span> activate isaaclab</section>
+<section style="color: #abb2bf; font-family: Consolas, Monaco, Menlo, monospace; font-size: 12px; line-height: 1.8em; white-space: nowrap; display: block; min-height: 1.8em;"><span style="color:#c678dd;">pip</span> install fastapi uvicorn</section></div></div>
+<h3 style="font-size: 18px; color: #595959; font-weight: bold; border-top: 2px solid #212122; padding: 4px 6px 0; margin: 30px 0 15px; display: block;">3.2 核心服务代码</h3>
+<p style="color: #000; font-size: 15px; line-height: 1.8em; text-align: left; margin: 0; padding: 8px 0;">新建文件 <code style="color: #ef7060; font-size: 14px; background-color: rgba(27,31,35,0.05); margin: 0 2px; padding: 2px 4px; border-radius: 4px; font-family: 'Operator Mono', Consolas, Monaco, Menlo, monospace; word-break: break-all;">isaaclab_server.py</code>，完整代码如下：</p>
+<div style="border-radius: 5px; box-shadow: rgba(0,0,0,0.55) 0px 2px 10px; margin: 10px 0; overflow: hidden; background: #282c34;"><span style="display: block; height: 30px; width: 100%; background-color: #282c34; background-image: url(https://files.mdnice.com/user/3441/876cad08-0422-409d-bb5a-08afec5da8ee.svg); background-size: 40px; background-repeat: no-repeat; background-position: 10px 10px;"></span><div style="padding: 16px; background: #282c34; border-radius: 0 0 5px 5px; overflow-x: auto;"><section style="color: #abb2bf; font-family: Consolas, Monaco, Menlo, monospace; font-size: 12px; line-height: 1.8em; white-space: nowrap; display: block; min-height: 1.8em;"><span style="color:#98c379;">""</span><span style="color:#98c379;">"</span></section>
+<section style="color: #abb2bf; font-family: Consolas, Monaco, Menlo, monospace; font-size: 12px; line-height: 1.8em; white-space: nowrap; display: block; min-height: 1.8em;"><span style="color:#e6c07b;">IsaacLab</span> + <span style="color:#e6c07b;">FastAPI</span> <span style="color:#e6c07b;">Server</span></section>
+<section style="color: #abb2bf; font-family: Consolas, Monaco, Menlo, monospace; font-size: 12px; line-height: 1.8em; white-space: nowrap; display: block; min-height: 1.8em;">=========================</section>
+<section style="color: #abb2bf; font-family: Consolas, Monaco, Menlo, monospace; font-size: 12px; line-height: 1.8em; white-space: nowrap; display: block; min-height: 1.8em;">启动方式：</section>
+<section style="color: #abb2bf; font-family: Consolas, Monaco, Menlo, monospace; font-size: 12px; line-height: 1.8em; white-space: nowrap; display: block; min-height: 1.8em;">&nbsp;&nbsp;&nbsp;&nbsp;<span style="color:#c678dd;">python</span> isaaclab_server.py --task <span style="color:#e6c07b;">Isaac</span>-<span style="color:#e6c07b;">Franka</span>-<span style="color:#e6c07b;">Lift</span>-v0 --num_envs <span style="color:#d19a66;">1</span></section>
+<section style="color: #abb2bf; font-family: Consolas, Monaco, Menlo, monospace; font-size: 12px; line-height: 1.8em; white-space: nowrap; display: block; min-height: 1.8em;"></section>
+<section style="color: #abb2bf; font-family: Consolas, Monaco, Menlo, monospace; font-size: 12px; line-height: 1.8em; white-space: nowrap; display: block; min-height: 1.8em;"><span style="color:#e6c07b;">API</span> 端点：</section>
+<section style="color: #abb2bf; font-family: Consolas, Monaco, Menlo, monospace; font-size: 12px; line-height: 1.8em; white-space: nowrap; display: block; min-height: 1.8em;">&nbsp;&nbsp;&nbsp;&nbsp;<span style="color:#e6c07b;">POST</span> /command    发送控制指令</section>
+<section style="color: #abb2bf; font-family: Consolas, Monaco, Menlo, monospace; font-size: 12px; line-height: 1.8em; white-space: nowrap; display: block; min-height: 1.8em;">&nbsp;&nbsp;&nbsp;&nbsp;<span style="color:#e6c07b;">GET</span>  /state      获取机械臂当前状态</section>
+<section style="color: #abb2bf; font-family: Consolas, Monaco, Menlo, monospace; font-size: 12px; line-height: 1.8em; white-space: nowrap; display: block; min-height: 1.8em;">&nbsp;&nbsp;&nbsp;&nbsp;<span style="color:#e6c07b;">GET</span>  /health     健康检查</section>
+<section style="color: #abb2bf; font-family: Consolas, Monaco, Menlo, monospace; font-size: 12px; line-height: 1.8em; white-space: nowrap; display: block; min-height: 1.8em;">&nbsp;&nbsp;&nbsp;&nbsp;<span style="color:#e6c07b;">POST</span> /reset      重置环境</section>
+<section style="color: #abb2bf; font-family: Consolas, Monaco, Menlo, monospace; font-size: 12px; line-height: 1.8em; white-space: nowrap; display: block; min-height: 1.8em;"><span style="color:#98c379;">""</span><span style="color:#98c379;">"</span></section>
+<section style="color: #abb2bf; font-family: Consolas, Monaco, Menlo, monospace; font-size: 12px; line-height: 1.8em; white-space: nowrap; display: block; min-height: 1.8em;"></section>
+<section style="color: #abb2bf; font-family: Consolas, Monaco, Menlo, monospace; font-size: 12px; line-height: 1.8em; white-space: nowrap; display: block; min-height: 1.8em;"><span style="color:#c678dd;">import</span> argparse</section>
+<section style="color: #abb2bf; font-family: Consolas, Monaco, Menlo, monospace; font-size: 12px; line-height: 1.8em; white-space: nowrap; display: block; min-height: 1.8em;"><span style="color:#c678dd;">import</span> threading</section>
+<section style="color: #abb2bf; font-family: Consolas, Monaco, Menlo, monospace; font-size: 12px; line-height: 1.8em; white-space: nowrap; display: block; min-height: 1.8em;"><span style="color:#c678dd;">import</span> time</section>
+<section style="color: #abb2bf; font-family: Consolas, Monaco, Menlo, monospace; font-size: 12px; line-height: 1.8em; white-space: nowrap; display: block; min-height: 1.8em;"><span style="color:#c678dd;">from</span> queue <span style="color:#c678dd;">import</span> <span style="color:#e6c07b;">Queue</span>, <span style="color:#e6c07b;">Empty</span></section>
+<section style="color: #abb2bf; font-family: Consolas, Monaco, Menlo, monospace; font-size: 12px; line-height: 1.8em; white-space: nowrap; display: block; min-height: 1.8em;"><span style="color:#c678dd;">from</span> typing <span style="color:#c678dd;">import</span> <span style="color:#e6c07b;">Optional</span></section>
+<section style="color: #abb2bf; font-family: Consolas, Monaco, Menlo, monospace; font-size: 12px; line-height: 1.8em; white-space: nowrap; display: block; min-height: 1.8em;"></section>
+<section style="color: #abb2bf; font-family: Consolas, Monaco, Menlo, monospace; font-size: 12px; line-height: 1.8em; white-space: nowrap; display: block; min-height: 1.8em;"><span style="color:#c678dd;">import</span> torch</section>
+<section style="color: #abb2bf; font-family: Consolas, Monaco, Menlo, monospace; font-size: 12px; line-height: 1.8em; white-space: nowrap; display: block; min-height: 1.8em;"><span style="color:#c678dd;">import</span> numpy <span style="color:#c678dd;">as</span> np</section>
+<section style="color: #abb2bf; font-family: Consolas, Monaco, Menlo, monospace; font-size: 12px; line-height: 1.8em; white-space: nowrap; display: block; min-height: 1.8em;"><span style="color:#c678dd;">from</span> fastapi <span style="color:#c678dd;">import</span> <span style="color:#e6c07b;">FastAPI</span>, <span style="color:#e6c07b;">HTTPException</span></section>
+<section style="color: #abb2bf; font-family: Consolas, Monaco, Menlo, monospace; font-size: 12px; line-height: 1.8em; white-space: nowrap; display: block; min-height: 1.8em;"><span style="color:#c678dd;">from</span> fastapi.middleware.cors <span style="color:#c678dd;">import</span> <span style="color:#e6c07b;">CORSMiddleware</span></section>
+<section style="color: #abb2bf; font-family: Consolas, Monaco, Menlo, monospace; font-size: 12px; line-height: 1.8em; white-space: nowrap; display: block; min-height: 1.8em;"><span style="color:#c678dd;">from</span> pydantic <span style="color:#c678dd;">import</span> <span style="color:#e6c07b;">BaseModel</span>, <span style="color:#e6c07b;">Field</span></section>
+<section style="color: #abb2bf; font-family: Consolas, Monaco, Menlo, monospace; font-size: 12px; line-height: 1.8em; white-space: nowrap; display: block; min-height: 1.8em;"><span style="color:#c678dd;">import</span> uvicorn</section>
+<section style="color: #abb2bf; font-family: Consolas, Monaco, Menlo, monospace; font-size: 12px; line-height: 1.8em; white-space: nowrap; display: block; min-height: 1.8em;"></section>
+<section style="color: #abb2bf; font-family: Consolas, Monaco, Menlo, monospace; font-size: 12px; line-height: 1.8em; white-space: nowrap; display: block; min-height: 1.8em;"></section>
+<section style="color: #abb2bf; font-family: Consolas, Monaco, Menlo, monospace; font-size: 12px; line-height: 1.8em; white-space: nowrap; display: block; min-height: 1.8em;"><span style="color:#5c6370;font-style:italic;"># ── 数据模型 ──────────────────────────────────────────────</span></section>
+<section style="color: #abb2bf; font-family: Consolas, Monaco, Menlo, monospace; font-size: 12px; line-height: 1.8em; white-space: nowrap; display: block; min-height: 1.8em;"></section>
+<section style="color: #abb2bf; font-family: Consolas, Monaco, Menlo, monospace; font-size: 12px; line-height: 1.8em; white-space: nowrap; display: block; min-height: 1.8em;"><span style="color:#c678dd;">class</span> <span style="color:#61aeee;">RobotCommand</span>(<span style="color:#e6c07b;">BaseModel</span>):</section>
+<section style="color: #abb2bf; font-family: Consolas, Monaco, Menlo, monospace; font-size: 12px; line-height: 1.8em; white-space: nowrap; display: block; min-height: 1.8em;">&nbsp;&nbsp;&nbsp;&nbsp;command_type: str = <span style="color:#61aeee;">Field</span>(</section>
+<section style="color: #abb2bf; font-family: Consolas, Monaco, Menlo, monospace; font-size: 12px; line-height: 1.8em; white-space: nowrap; display: block; min-height: 1.8em;">&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;...,</section>
+<section style="color: #abb2bf; font-family: Consolas, Monaco, Menlo, monospace; font-size: 12px; line-height: 1.8em; white-space: nowrap; display: block; min-height: 1.8em;">&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;description=<span style="color:#98c379;">"joint_position | gripper | reset | home"</span></section>
+<section style="color: #abb2bf; font-family: Consolas, Monaco, Menlo, monospace; font-size: 12px; line-height: 1.8em; white-space: nowrap; display: block; min-height: 1.8em;">&nbsp;&nbsp;&nbsp;&nbsp;)</section>
+<section style="color: #abb2bf; font-family: Consolas, Monaco, Menlo, monospace; font-size: 12px; line-height: 1.8em; white-space: nowrap; display: block; min-height: 1.8em;">&nbsp;&nbsp;&nbsp;&nbsp;target: <span style="color:#e6c07b;">Optional</span>[list[float]] = <span style="color:#61aeee;">Field</span>(</section>
+<section style="color: #abb2bf; font-family: Consolas, Monaco, Menlo, monospace; font-size: 12px; line-height: 1.8em; white-space: nowrap; display: block; min-height: 1.8em;">&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;<span style="color:#c678dd;">None</span>,</section>
+<section style="color: #abb2bf; font-family: Consolas, Monaco, Menlo, monospace; font-size: 12px; line-height: 1.8em; white-space: nowrap; display: block; min-height: 1.8em;">&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;description=<span style="color:#98c379;">"目标关节角度（7个值）或夹爪开合（1个值：0=关闭，1=打开）"</span></section>
+<section style="color: #abb2bf; font-family: Consolas, Monaco, Menlo, monospace; font-size: 12px; line-height: 1.8em; white-space: nowrap; display: block; min-height: 1.8em;">&nbsp;&nbsp;&nbsp;&nbsp;)</section>
+<section style="color: #abb2bf; font-family: Consolas, Monaco, Menlo, monospace; font-size: 12px; line-height: 1.8em; white-space: nowrap; display: block; min-height: 1.8em;">&nbsp;&nbsp;&nbsp;&nbsp;duration: <span style="color:#e6c07b;">Optional</span>[float] = <span style="color:#61aeee;">Field</span>(</section>
+<section style="color: #abb2bf; font-family: Consolas, Monaco, Menlo, monospace; font-size: 12px; line-height: 1.8em; white-space: nowrap; display: block; min-height: 1.8em;">&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;<span style="color:#c678dd;">None</span>,</section>
+<section style="color: #abb2bf; font-family: Consolas, Monaco, Menlo, monospace; font-size: 12px; line-height: 1.8em; white-space: nowrap; display: block; min-height: 1.8em;">&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;description=<span style="color:#98c379;">"执行时长（秒），用于平滑运动插值"</span></section>
+<section style="color: #abb2bf; font-family: Consolas, Monaco, Menlo, monospace; font-size: 12px; line-height: 1.8em; white-space: nowrap; display: block; min-height: 1.8em;">&nbsp;&nbsp;&nbsp;&nbsp;)</section>
+<section style="color: #abb2bf; font-family: Consolas, Monaco, Menlo, monospace; font-size: 12px; line-height: 1.8em; white-space: nowrap; display: block; min-height: 1.8em;"></section>
+<section style="color: #abb2bf; font-family: Consolas, Monaco, Menlo, monospace; font-size: 12px; line-height: 1.8em; white-space: nowrap; display: block; min-height: 1.8em;"></section>
+<section style="color: #abb2bf; font-family: Consolas, Monaco, Menlo, monospace; font-size: 12px; line-height: 1.8em; white-space: nowrap; display: block; min-height: 1.8em;"><span style="color:#5c6370;font-style:italic;"># ── 全局状态 ──────────────────────────────────────────────</span></section>
+<section style="color: #abb2bf; font-family: Consolas, Monaco, Menlo, monospace; font-size: 12px; line-height: 1.8em; white-space: nowrap; display: block; min-height: 1.8em;"></section>
+<section style="color: #abb2bf; font-family: Consolas, Monaco, Menlo, monospace; font-size: 12px; line-height: 1.8em; white-space: nowrap; display: block; min-height: 1.8em;">command_queue = <span style="color:#61aeee;">Queue</span>(maxsize=<span style="color:#d19a66;">10</span>)</section>
+<section style="color: #abb2bf; font-family: Consolas, Monaco, Menlo, monospace; font-size: 12px; line-height: 1.8em; white-space: nowrap; display: block; min-height: 1.8em;">robot_state = {</section>
+<section style="color: #abb2bf; font-family: Consolas, Monaco, Menlo, monospace; font-size: 12px; line-height: 1.8em; white-space: nowrap; display: block; min-height: 1.8em;">&nbsp;&nbsp;&nbsp;&nbsp;<span style="color:#98c379;">"joint_positions"</span>: [<span style="color:#d19a66;">0.0</span>] * <span style="color:#d19a66;">7</span>,</section>
+<section style="color: #abb2bf; font-family: Consolas, Monaco, Menlo, monospace; font-size: 12px; line-height: 1.8em; white-space: nowrap; display: block; min-height: 1.8em;">&nbsp;&nbsp;&nbsp;&nbsp;<span style="color:#98c379;">"gripper_open"</span>: <span style="color:#d19a66;">1.0</span>,</section>
+<section style="color: #abb2bf; font-family: Consolas, Monaco, Menlo, monospace; font-size: 12px; line-height: 1.8em; white-space: nowrap; display: block; min-height: 1.8em;">&nbsp;&nbsp;&nbsp;&nbsp;<span style="color:#98c379;">"timestamp"</span>: <span style="color:#d19a66;">0.0</span></section>
+<section style="color: #abb2bf; font-family: Consolas, Monaco, Menlo, monospace; font-size: 12px; line-height: 1.8em; white-space: nowrap; display: block; min-height: 1.8em;">}</section>
+<section style="color: #abb2bf; font-family: Consolas, Monaco, Menlo, monospace; font-size: 12px; line-height: 1.8em; white-space: nowrap; display: block; min-height: 1.8em;"><span style="color:#e6c07b;">HOME_JOINTS</span> = [<span style="color:#d19a66;">0.0</span>, <span style="color:#d19a66;">-0.569</span>, <span style="color:#d19a66;">0.0</span>, <span style="color:#d19a66;">-2.810</span>, <span style="color:#d19a66;">0.0</span>, <span style="color:#d19a66;">3.037</span>, <span style="color:#d19a66;">0.741</span>]</section>
+<section style="color: #abb2bf; font-family: Consolas, Monaco, Menlo, monospace; font-size: 12px; line-height: 1.8em; white-space: nowrap; display: block; min-height: 1.8em;"></section>
+<section style="color: #abb2bf; font-family: Consolas, Monaco, Menlo, monospace; font-size: 12px; line-height: 1.8em; white-space: nowrap; display: block; min-height: 1.8em;"></section>
+<section style="color: #abb2bf; font-family: Consolas, Monaco, Menlo, monospace; font-size: 12px; line-height: 1.8em; white-space: nowrap; display: block; min-height: 1.8em;"><span style="color:#5c6370;font-style:italic;"># ── FastAPI 路由 ──────────────────────────────────────────</span></section>
+<section style="color: #abb2bf; font-family: Consolas, Monaco, Menlo, monospace; font-size: 12px; line-height: 1.8em; white-space: nowrap; display: block; min-height: 1.8em;"></section>
+<section style="color: #abb2bf; font-family: Consolas, Monaco, Menlo, monospace; font-size: 12px; line-height: 1.8em; white-space: nowrap; display: block; min-height: 1.8em;">app = <span style="color:#61aeee;">FastAPI</span>(title=<span style="color:#98c379;">"IsaacLab Robot Server"</span>)</section>
+<section style="color: #abb2bf; font-family: Consolas, Monaco, Menlo, monospace; font-size: 12px; line-height: 1.8em; white-space: nowrap; display: block; min-height: 1.8em;">app.<span style="color:#61aeee;">add_middleware</span>(</section>
+<section style="color: #abb2bf; font-family: Consolas, Monaco, Menlo, monospace; font-size: 12px; line-height: 1.8em; white-space: nowrap; display: block; min-height: 1.8em;">&nbsp;&nbsp;&nbsp;&nbsp;<span style="color:#e6c07b;">CORSMiddleware</span>,</section>
+<section style="color: #abb2bf; font-family: Consolas, Monaco, Menlo, monospace; font-size: 12px; line-height: 1.8em; white-space: nowrap; display: block; min-height: 1.8em;">&nbsp;&nbsp;&nbsp;&nbsp;allow_origins=[<span style="color:#98c379;">"*"</span>],</section>
+<section style="color: #abb2bf; font-family: Consolas, Monaco, Menlo, monospace; font-size: 12px; line-height: 1.8em; white-space: nowrap; display: block; min-height: 1.8em;">&nbsp;&nbsp;&nbsp;&nbsp;allow_methods=[<span style="color:#98c379;">"*"</span>],</section>
+<section style="color: #abb2bf; font-family: Consolas, Monaco, Menlo, monospace; font-size: 12px; line-height: 1.8em; white-space: nowrap; display: block; min-height: 1.8em;">&nbsp;&nbsp;&nbsp;&nbsp;allow_headers=[<span style="color:#98c379;">"*"</span>],</section>
+<section style="color: #abb2bf; font-family: Consolas, Monaco, Menlo, monospace; font-size: 12px; line-height: 1.8em; white-space: nowrap; display: block; min-height: 1.8em;">)</section>
+<section style="color: #abb2bf; font-family: Consolas, Monaco, Menlo, monospace; font-size: 12px; line-height: 1.8em; white-space: nowrap; display: block; min-height: 1.8em;"></section>
+<section style="color: #abb2bf; font-family: Consolas, Monaco, Menlo, monospace; font-size: 12px; line-height: 1.8em; white-space: nowrap; display: block; min-height: 1.8em;"></section>
+<section style="color: #abb2bf; font-family: Consolas, Monaco, Menlo, monospace; font-size: 12px; line-height: 1.8em; white-space: nowrap; display: block; min-height: 1.8em;"><span style="color:#61aeee;">@app.get</span>(<span style="color:#98c379;">"/health"</span>)</section>
+<section style="color: #abb2bf; font-family: Consolas, Monaco, Menlo, monospace; font-size: 12px; line-height: 1.8em; white-space: nowrap; display: block; min-height: 1.8em;"><span style="color:#c678dd;">async</span> <span style="color:#c678dd;">def</span> <span style="color:#61aeee;">health</span>():</section>
+<section style="color: #abb2bf; font-family: Consolas, Monaco, Menlo, monospace; font-size: 12px; line-height: 1.8em; white-space: nowrap; display: block; min-height: 1.8em;">&nbsp;&nbsp;&nbsp;&nbsp;<span style="color:#c678dd;">return</span> {<span style="color:#98c379;">"status"</span>: <span style="color:#98c379;">"ok"</span>, <span style="color:#98c379;">"timestamp"</span>: time.<span style="color:#61aeee;">time</span>()}</section>
+<section style="color: #abb2bf; font-family: Consolas, Monaco, Menlo, monospace; font-size: 12px; line-height: 1.8em; white-space: nowrap; display: block; min-height: 1.8em;"></section>
+<section style="color: #abb2bf; font-family: Consolas, Monaco, Menlo, monospace; font-size: 12px; line-height: 1.8em; white-space: nowrap; display: block; min-height: 1.8em;"></section>
+<section style="color: #abb2bf; font-family: Consolas, Monaco, Menlo, monospace; font-size: 12px; line-height: 1.8em; white-space: nowrap; display: block; min-height: 1.8em;"><span style="color:#61aeee;">@app.get</span>(<span style="color:#98c379;">"/state"</span>)</section>
+<section style="color: #abb2bf; font-family: Consolas, Monaco, Menlo, monospace; font-size: 12px; line-height: 1.8em; white-space: nowrap; display: block; min-height: 1.8em;"><span style="color:#c678dd;">async</span> <span style="color:#c678dd;">def</span> <span style="color:#61aeee;">get_state</span>():</section>
+<section style="color: #abb2bf; font-family: Consolas, Monaco, Menlo, monospace; font-size: 12px; line-height: 1.8em; white-space: nowrap; display: block; min-height: 1.8em;">&nbsp;&nbsp;&nbsp;&nbsp;<span style="color:#c678dd;">return</span> robot_state</section>
+<section style="color: #abb2bf; font-family: Consolas, Monaco, Menlo, monospace; font-size: 12px; line-height: 1.8em; white-space: nowrap; display: block; min-height: 1.8em;"></section>
+<section style="color: #abb2bf; font-family: Consolas, Monaco, Menlo, monospace; font-size: 12px; line-height: 1.8em; white-space: nowrap; display: block; min-height: 1.8em;"></section>
+<section style="color: #abb2bf; font-family: Consolas, Monaco, Menlo, monospace; font-size: 12px; line-height: 1.8em; white-space: nowrap; display: block; min-height: 1.8em;"><span style="color:#61aeee;">@app.post</span>(<span style="color:#98c379;">"/command"</span>)</section>
+<section style="color: #abb2bf; font-family: Consolas, Monaco, Menlo, monospace; font-size: 12px; line-height: 1.8em; white-space: nowrap; display: block; min-height: 1.8em;"><span style="color:#c678dd;">async</span> <span style="color:#c678dd;">def</span> <span style="color:#61aeee;">send_command</span>(cmd: <span style="color:#e6c07b;">RobotCommand</span>):</section>
+<section style="color: #abb2bf; font-family: Consolas, Monaco, Menlo, monospace; font-size: 12px; line-height: 1.8em; white-space: nowrap; display: block; min-height: 1.8em;">&nbsp;&nbsp;&nbsp;&nbsp;<span style="color:#c678dd;">if</span> command_queue.<span style="color:#61aeee;">full</span>():</section>
+<section style="color: #abb2bf; font-family: Consolas, Monaco, Menlo, monospace; font-size: 12px; line-height: 1.8em; white-space: nowrap; display: block; min-height: 1.8em;">&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;<span style="color:#c678dd;">raise</span> <span style="color:#61aeee;">HTTPException</span>(status_code=<span style="color:#d19a66;">429</span>, detail=<span style="color:#98c379;">"指令队列已满，请稍后重试"</span>)</section>
+<section style="color: #abb2bf; font-family: Consolas, Monaco, Menlo, monospace; font-size: 12px; line-height: 1.8em; white-space: nowrap; display: block; min-height: 1.8em;">&nbsp;&nbsp;&nbsp;&nbsp;command_queue.<span style="color:#61aeee;">put</span>(cmd.<span style="color:#61aeee;">model_dump</span>())</section>
+<section style="color: #abb2bf; font-family: Consolas, Monaco, Menlo, monospace; font-size: 12px; line-height: 1.8em; white-space: nowrap; display: block; min-height: 1.8em;">&nbsp;&nbsp;&nbsp;&nbsp;<span style="color:#c678dd;">return</span> {<span style="color:#98c379;">"status"</span>: <span style="color:#98c379;">"queued"</span>, <span style="color:#98c379;">"command_type"</span>: cmd.command_type}</section>
+<section style="color: #abb2bf; font-family: Consolas, Monaco, Menlo, monospace; font-size: 12px; line-height: 1.8em; white-space: nowrap; display: block; min-height: 1.8em;"></section>
+<section style="color: #abb2bf; font-family: Consolas, Monaco, Menlo, monospace; font-size: 12px; line-height: 1.8em; white-space: nowrap; display: block; min-height: 1.8em;"></section>
+<section style="color: #abb2bf; font-family: Consolas, Monaco, Menlo, monospace; font-size: 12px; line-height: 1.8em; white-space: nowrap; display: block; min-height: 1.8em;"><span style="color:#61aeee;">@app.post</span>(<span style="color:#98c379;">"/reset"</span>)</section>
+<section style="color: #abb2bf; font-family: Consolas, Monaco, Menlo, monospace; font-size: 12px; line-height: 1.8em; white-space: nowrap; display: block; min-height: 1.8em;"><span style="color:#c678dd;">async</span> <span style="color:#c678dd;">def</span> <span style="color:#61aeee;">reset</span>():</section>
+<section style="color: #abb2bf; font-family: Consolas, Monaco, Menlo, monospace; font-size: 12px; line-height: 1.8em; white-space: nowrap; display: block; min-height: 1.8em;">&nbsp;&nbsp;&nbsp;&nbsp;command_queue.<span style="color:#61aeee;">put</span>({<span style="color:#98c379;">"command_type"</span>: <span style="color:#98c379;">"reset"</span>, <span style="color:#98c379;">"target"</span>: <span style="color:#c678dd;">None</span>, <span style="color:#98c379;">"duration"</span>: <span style="color:#c678dd;">None</span>})</section>
+<section style="color: #abb2bf; font-family: Consolas, Monaco, Menlo, monospace; font-size: 12px; line-height: 1.8em; white-space: nowrap; display: block; min-height: 1.8em;">&nbsp;&nbsp;&nbsp;&nbsp;<span style="color:#c678dd;">return</span> {<span style="color:#98c379;">"status"</span>: <span style="color:#98c379;">"reset queued"</span>}</section>
+<section style="color: #abb2bf; font-family: Consolas, Monaco, Menlo, monospace; font-size: 12px; line-height: 1.8em; white-space: nowrap; display: block; min-height: 1.8em;"></section>
+<section style="color: #abb2bf; font-family: Consolas, Monaco, Menlo, monospace; font-size: 12px; line-height: 1.8em; white-space: nowrap; display: block; min-height: 1.8em;"></section>
+<section style="color: #abb2bf; font-family: Consolas, Monaco, Menlo, monospace; font-size: 12px; line-height: 1.8em; white-space: nowrap; display: block; min-height: 1.8em;"><span style="color:#5c6370;font-style:italic;"># ── IsaacLab 仿真主循环 ───────────────────────────────────</span></section>
+<section style="color: #abb2bf; font-family: Consolas, Monaco, Menlo, monospace; font-size: 12px; line-height: 1.8em; white-space: nowrap; display: block; min-height: 1.8em;"></section>
+<section style="color: #abb2bf; font-family: Consolas, Monaco, Menlo, monospace; font-size: 12px; line-height: 1.8em; white-space: nowrap; display: block; min-height: 1.8em;"><span style="color:#c678dd;">def</span> <span style="color:#61aeee;">run_simulation</span>(args):</section>
+<section style="color: #abb2bf; font-family: Consolas, Monaco, Menlo, monospace; font-size: 12px; line-height: 1.8em; white-space: nowrap; display: block; min-height: 1.8em;">&nbsp;&nbsp;&nbsp;&nbsp;<span style="color:#98c379;">""</span><span style="color:#98c379;">"在主线程中运行 IsaacLab 仿真循环"</span><span style="color:#98c379;">""</span></section>
+<section style="color: #abb2bf; font-family: Consolas, Monaco, Menlo, monospace; font-size: 12px; line-height: 1.8em; white-space: nowrap; display: block; min-height: 1.8em;">&nbsp;&nbsp;&nbsp;&nbsp;<span style="color:#5c6370;font-style:italic;"># 延迟导入，确保 SimulationApp 先启动</span></section>
+<section style="color: #abb2bf; font-family: Consolas, Monaco, Menlo, monospace; font-size: 12px; line-height: 1.8em; white-space: nowrap; display: block; min-height: 1.8em;">&nbsp;&nbsp;&nbsp;&nbsp;<span style="color:#c678dd;">from</span> isaaclab.app <span style="color:#c678dd;">import</span> <span style="color:#e6c07b;">AppLauncher</span></section>
+<section style="color: #abb2bf; font-family: Consolas, Monaco, Menlo, monospace; font-size: 12px; line-height: 1.8em; white-space: nowrap; display: block; min-height: 1.8em;"></section>
+<section style="color: #abb2bf; font-family: Consolas, Monaco, Menlo, monospace; font-size: 12px; line-height: 1.8em; white-space: nowrap; display: block; min-height: 1.8em;">&nbsp;&nbsp;&nbsp;&nbsp;launcher = <span style="color:#61aeee;">AppLauncher</span>(args)</section>
+<section style="color: #abb2bf; font-family: Consolas, Monaco, Menlo, monospace; font-size: 12px; line-height: 1.8em; white-space: nowrap; display: block; min-height: 1.8em;">&nbsp;&nbsp;&nbsp;&nbsp;simulation_app = launcher.app</section>
+<section style="color: #abb2bf; font-family: Consolas, Monaco, Menlo, monospace; font-size: 12px; line-height: 1.8em; white-space: nowrap; display: block; min-height: 1.8em;"></section>
+<section style="color: #abb2bf; font-family: Consolas, Monaco, Menlo, monospace; font-size: 12px; line-height: 1.8em; white-space: nowrap; display: block; min-height: 1.8em;">&nbsp;&nbsp;&nbsp;&nbsp;<span style="color:#c678dd;">import</span> gymnasium <span style="color:#c678dd;">as</span> gym</section>
+<section style="color: #abb2bf; font-family: Consolas, Monaco, Menlo, monospace; font-size: 12px; line-height: 1.8em; white-space: nowrap; display: block; min-height: 1.8em;">&nbsp;&nbsp;&nbsp;&nbsp;<span style="color:#c678dd;">import</span> isaaclab_tasks  <span style="color:#5c6370;font-style:italic;"># noqa: F401</span></section>
+<section style="color: #abb2bf; font-family: Consolas, Monaco, Menlo, monospace; font-size: 12px; line-height: 1.8em; white-space: nowrap; display: block; min-height: 1.8em;"></section>
+<section style="color: #abb2bf; font-family: Consolas, Monaco, Menlo, monospace; font-size: 12px; line-height: 1.8em; white-space: nowrap; display: block; min-height: 1.8em;">&nbsp;&nbsp;&nbsp;&nbsp;<span style="color:#5c6370;font-style:italic;"># 创建环境</span></section>
+<section style="color: #abb2bf; font-family: Consolas, Monaco, Menlo, monospace; font-size: 12px; line-height: 1.8em; white-space: nowrap; display: block; min-height: 1.8em;">&nbsp;&nbsp;&nbsp;&nbsp;env = gym.<span style="color:#61aeee;">make</span>(args.task, render_mode=<span style="color:#98c379;">"rgb_array"</span> <span style="color:#c678dd;">if</span> args.headless <span style="color:#c678dd;">else</span> <span style="color:#98c379;">"human"</span>)</section>
+<section style="color: #abb2bf; font-family: Consolas, Monaco, Menlo, monospace; font-size: 12px; line-height: 1.8em; white-space: nowrap; display: block; min-height: 1.8em;">&nbsp;&nbsp;&nbsp;&nbsp;obs, _ = env.<span style="color:#61aeee;">reset</span>()</section>
+<section style="color: #abb2bf; font-family: Consolas, Monaco, Menlo, monospace; font-size: 12px; line-height: 1.8em; white-space: nowrap; display: block; min-height: 1.8em;"></section>
+<section style="color: #abb2bf; font-family: Consolas, Monaco, Menlo, monospace; font-size: 12px; line-height: 1.8em; white-space: nowrap; display: block; min-height: 1.8em;">&nbsp;&nbsp;&nbsp;&nbsp;<span style="color:#5c6370;font-style:italic;"># action 维度（Franka 通常是 9：7 关节 + 2 夹爪，或 8）</span></section>
+<section style="color: #abb2bf; font-family: Consolas, Monaco, Menlo, monospace; font-size: 12px; line-height: 1.8em; white-space: nowrap; display: block; min-height: 1.8em;">&nbsp;&nbsp;&nbsp;&nbsp;action_dim = env.action_space.shape[<span style="color:#d19a66;">-1</span>]</section>
+<section style="color: #abb2bf; font-family: Consolas, Monaco, Menlo, monospace; font-size: 12px; line-height: 1.8em; white-space: nowrap; display: block; min-height: 1.8em;">&nbsp;&nbsp;&nbsp;&nbsp;current_action = torch.<span style="color:#61aeee;">zeros</span>(<span style="color:#d19a66;">1</span>, action_dim)</section>
+<section style="color: #abb2bf; font-family: Consolas, Monaco, Menlo, monospace; font-size: 12px; line-height: 1.8em; white-space: nowrap; display: block; min-height: 1.8em;"></section>
+<section style="color: #abb2bf; font-family: Consolas, Monaco, Menlo, monospace; font-size: 12px; line-height: 1.8em; white-space: nowrap; display: block; min-height: 1.8em;">&nbsp;&nbsp;&nbsp;&nbsp;<span style="color:#61aeee;">print</span>(f<span style="color:#98c379;">"[Server] IsaacLab 环境已启动: {args.task}"</span>)</section>
+<section style="color: #abb2bf; font-family: Consolas, Monaco, Menlo, monospace; font-size: 12px; line-height: 1.8em; white-space: nowrap; display: block; min-height: 1.8em;">&nbsp;&nbsp;&nbsp;&nbsp;<span style="color:#61aeee;">print</span>(f<span style="color:#98c379;">"[Server] action_dim = {action_dim}"</span>)</section>
+<section style="color: #abb2bf; font-family: Consolas, Monaco, Menlo, monospace; font-size: 12px; line-height: 1.8em; white-space: nowrap; display: block; min-height: 1.8em;"></section>
+<section style="color: #abb2bf; font-family: Consolas, Monaco, Menlo, monospace; font-size: 12px; line-height: 1.8em; white-space: nowrap; display: block; min-height: 1.8em;">&nbsp;&nbsp;&nbsp;&nbsp;<span style="color:#c678dd;">def</span> <span style="color:#61aeee;">apply_command</span>(cmd):</section>
+<section style="color: #abb2bf; font-family: Consolas, Monaco, Menlo, monospace; font-size: 12px; line-height: 1.8em; white-space: nowrap; display: block; min-height: 1.8em;">&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;<span style="color:#c678dd;">nonlocal</span> current_action</section>
+<section style="color: #abb2bf; font-family: Consolas, Monaco, Menlo, monospace; font-size: 12px; line-height: 1.8em; white-space: nowrap; display: block; min-height: 1.8em;">&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;ctype = cmd[<span style="color:#98c379;">"command_type"</span>]</section>
+<section style="color: #abb2bf; font-family: Consolas, Monaco, Menlo, monospace; font-size: 12px; line-height: 1.8em; white-space: nowrap; display: block; min-height: 1.8em;">&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;target = cmd.<span style="color:#61aeee;">get</span>(<span style="color:#98c379;">"target"</span>)</section>
+<section style="color: #abb2bf; font-family: Consolas, Monaco, Menlo, monospace; font-size: 12px; line-height: 1.8em; white-space: nowrap; display: block; min-height: 1.8em;">&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;duration = cmd.<span style="color:#61aeee;">get</span>(<span style="color:#98c379;">"duration"</span>, <span style="color:#d19a66;">1.0</span>) <span style="color:#c678dd;">or</span> <span style="color:#d19a66;">1.0</span></section>
+<section style="color: #abb2bf; font-family: Consolas, Monaco, Menlo, monospace; font-size: 12px; line-height: 1.8em; white-space: nowrap; display: block; min-height: 1.8em;"></section>
+<section style="color: #abb2bf; font-family: Consolas, Monaco, Menlo, monospace; font-size: 12px; line-height: 1.8em; white-space: nowrap; display: block; min-height: 1.8em;">&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;<span style="color:#c678dd;">if</span> ctype == <span style="color:#98c379;">"reset"</span> <span style="color:#c678dd;">or</span> ctype == <span style="color:#98c379;">"home"</span>:</section>
+<section style="color: #abb2bf; font-family: Consolas, Monaco, Menlo, monospace; font-size: 12px; line-height: 1.8em; white-space: nowrap; display: block; min-height: 1.8em;">&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;env.<span style="color:#61aeee;">reset</span>()</section>
+<section style="color: #abb2bf; font-family: Consolas, Monaco, Menlo, monospace; font-size: 12px; line-height: 1.8em; white-space: nowrap; display: block; min-height: 1.8em;">&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;joints = <span style="color:#e6c07b;">HOME_JOINTS</span> <span style="color:#c678dd;">if</span> ctype == <span style="color:#98c379;">"home"</span> <span style="color:#c678dd;">else</span> [<span style="color:#d19a66;">0.0</span>] * <span style="color:#d19a66;">7</span></section>
+<section style="color: #abb2bf; font-family: Consolas, Monaco, Menlo, monospace; font-size: 12px; line-height: 1.8em; white-space: nowrap; display: block; min-height: 1.8em;">&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;new_action = torch.<span style="color:#61aeee;">zeros</span>(<span style="color:#d19a66;">1</span>, action_dim)</section>
+<section style="color: #abb2bf; font-family: Consolas, Monaco, Menlo, monospace; font-size: 12px; line-height: 1.8em; white-space: nowrap; display: block; min-height: 1.8em;">&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;new_action[<span style="color:#d19a66;">0</span>, :<span style="color:#d19a66;">7</span>] = torch.<span style="color:#61aeee;">tensor</span>(joints[:<span style="color:#d19a66;">7</span>])</section>
+<section style="color: #abb2bf; font-family: Consolas, Monaco, Menlo, monospace; font-size: 12px; line-height: 1.8em; white-space: nowrap; display: block; min-height: 1.8em;">&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;current_action = new_action</section>
+<section style="color: #abb2bf; font-family: Consolas, Monaco, Menlo, monospace; font-size: 12px; line-height: 1.8em; white-space: nowrap; display: block; min-height: 1.8em;"></section>
+<section style="color: #abb2bf; font-family: Consolas, Monaco, Menlo, monospace; font-size: 12px; line-height: 1.8em; white-space: nowrap; display: block; min-height: 1.8em;">&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;<span style="color:#c678dd;">elif</span> ctype == <span style="color:#98c379;">"joint_position"</span> <span style="color:#c678dd;">and</span> target:</section>
+<section style="color: #abb2bf; font-family: Consolas, Monaco, Menlo, monospace; font-size: 12px; line-height: 1.8em; white-space: nowrap; display: block; min-height: 1.8em;">&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;new_action = torch.<span style="color:#61aeee;">zeros</span>(<span style="color:#d19a66;">1</span>, action_dim)</section>
+<section style="color: #abb2bf; font-family: Consolas, Monaco, Menlo, monospace; font-size: 12px; line-height: 1.8em; white-space: nowrap; display: block; min-height: 1.8em;">&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;n = <span style="color:#61aeee;">min</span>(<span style="color:#61aeee;">len</span>(target), <span style="color:#d19a66;">7</span>, action_dim)</section>
+<section style="color: #abb2bf; font-family: Consolas, Monaco, Menlo, monospace; font-size: 12px; line-height: 1.8em; white-space: nowrap; display: block; min-height: 1.8em;">&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;new_action[<span style="color:#d19a66;">0</span>, :n] = torch.<span style="color:#61aeee;">tensor</span>(target[:n], dtype=torch.float32)</section>
+<section style="color: #abb2bf; font-family: Consolas, Monaco, Menlo, monospace; font-size: 12px; line-height: 1.8em; white-space: nowrap; display: block; min-height: 1.8em;">&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;<span style="color:#5c6370;font-style:italic;"># 平滑插值</span></section>
+<section style="color: #abb2bf; font-family: Consolas, Monaco, Menlo, monospace; font-size: 12px; line-height: 1.8em; white-space: nowrap; display: block; min-height: 1.8em;">&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;steps = <span style="color:#61aeee;">max</span>(<span style="color:#d19a66;">1</span>, <span style="color:#61aeee;">int</span>(duration * <span style="color:#d19a66;">60</span>))  <span style="color:#5c6370;font-style:italic;"># 60Hz 仿真</span></section>
+<section style="color: #abb2bf; font-family: Consolas, Monaco, Menlo, monospace; font-size: 12px; line-height: 1.8em; white-space: nowrap; display: block; min-height: 1.8em;">&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;start = current_action.<span style="color:#61aeee;">clone</span>()</section>
+<section style="color: #abb2bf; font-family: Consolas, Monaco, Menlo, monospace; font-size: 12px; line-height: 1.8em; white-space: nowrap; display: block; min-height: 1.8em;">&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;<span style="color:#c678dd;">for</span> i <span style="color:#c678dd;">in</span> <span style="color:#61aeee;">range</span>(steps):</section>
+<section style="color: #abb2bf; font-family: Consolas, Monaco, Menlo, monospace; font-size: 12px; line-height: 1.8em; white-space: nowrap; display: block; min-height: 1.8em;">&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;alpha = (i + <span style="color:#d19a66;">1</span>) / steps</section>
+<section style="color: #abb2bf; font-family: Consolas, Monaco, Menlo, monospace; font-size: 12px; line-height: 1.8em; white-space: nowrap; display: block; min-height: 1.8em;">&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;interp = start + alpha * (new_action - start)</section>
+<section style="color: #abb2bf; font-family: Consolas, Monaco, Menlo, monospace; font-size: 12px; line-height: 1.8em; white-space: nowrap; display: block; min-height: 1.8em;">&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;env.<span style="color:#61aeee;">step</span>(interp)</section>
+<section style="color: #abb2bf; font-family: Consolas, Monaco, Menlo, monospace; font-size: 12px; line-height: 1.8em; white-space: nowrap; display: block; min-height: 1.8em;">&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;<span style="color:#61aeee;">update_state</span>(env, interp)</section>
+<section style="color: #abb2bf; font-family: Consolas, Monaco, Menlo, monospace; font-size: 12px; line-height: 1.8em; white-space: nowrap; display: block; min-height: 1.8em;">&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;current_action = new_action</section>
+<section style="color: #abb2bf; font-family: Consolas, Monaco, Menlo, monospace; font-size: 12px; line-height: 1.8em; white-space: nowrap; display: block; min-height: 1.8em;">&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;<span style="color:#c678dd;">return</span>  <span style="color:#5c6370;font-style:italic;"># 已在循环内 step，直接返回</span></section>
+<section style="color: #abb2bf; font-family: Consolas, Monaco, Menlo, monospace; font-size: 12px; line-height: 1.8em; white-space: nowrap; display: block; min-height: 1.8em;"></section>
+<section style="color: #abb2bf; font-family: Consolas, Monaco, Menlo, monospace; font-size: 12px; line-height: 1.8em; white-space: nowrap; display: block; min-height: 1.8em;">&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;<span style="color:#c678dd;">elif</span> ctype == <span style="color:#98c379;">"gripper"</span> <span style="color:#c678dd;">and</span> target:</section>
+<section style="color: #abb2bf; font-family: Consolas, Monaco, Menlo, monospace; font-size: 12px; line-height: 1.8em; white-space: nowrap; display: block; min-height: 1.8em;">&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;gripper_val = <span style="color:#61aeee;">float</span>(target[<span style="color:#d19a66;">0</span>])</section>
+<section style="color: #abb2bf; font-family: Consolas, Monaco, Menlo, monospace; font-size: 12px; line-height: 1.8em; white-space: nowrap; display: block; min-height: 1.8em;">&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;<span style="color:#c678dd;">if</span> action_dim &gt;= <span style="color:#d19a66;">9</span>:</section>
+<section style="color: #abb2bf; font-family: Consolas, Monaco, Menlo, monospace; font-size: 12px; line-height: 1.8em; white-space: nowrap; display: block; min-height: 1.8em;">&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;current_action[<span style="color:#d19a66;">0</span>, <span style="color:#d19a66;">7</span>] = gripper_val</section>
+<section style="color: #abb2bf; font-family: Consolas, Monaco, Menlo, monospace; font-size: 12px; line-height: 1.8em; white-space: nowrap; display: block; min-height: 1.8em;">&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;current_action[<span style="color:#d19a66;">0</span>, <span style="color:#d19a66;">8</span>] = gripper_val</section>
+<section style="color: #abb2bf; font-family: Consolas, Monaco, Menlo, monospace; font-size: 12px; line-height: 1.8em; white-space: nowrap; display: block; min-height: 1.8em;">&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;<span style="color:#c678dd;">elif</span> action_dim &gt;= <span style="color:#d19a66;">8</span>:</section>
+<section style="color: #abb2bf; font-family: Consolas, Monaco, Menlo, monospace; font-size: 12px; line-height: 1.8em; white-space: nowrap; display: block; min-height: 1.8em;">&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;current_action[<span style="color:#d19a66;">0</span>, <span style="color:#d19a66;">7</span>] = gripper_val</section>
+<section style="color: #abb2bf; font-family: Consolas, Monaco, Menlo, monospace; font-size: 12px; line-height: 1.8em; white-space: nowrap; display: block; min-height: 1.8em;">&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;robot_state[<span style="color:#98c379;">"gripper_open"</span>] = gripper_val</section>
+<section style="color: #abb2bf; font-family: Consolas, Monaco, Menlo, monospace; font-size: 12px; line-height: 1.8em; white-space: nowrap; display: block; min-height: 1.8em;"></section>
+<section style="color: #abb2bf; font-family: Consolas, Monaco, Menlo, monospace; font-size: 12px; line-height: 1.8em; white-space: nowrap; display: block; min-height: 1.8em;">&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;<span style="color:#5c6370;font-style:italic;"># 执行一步</span></section>
+<section style="color: #abb2bf; font-family: Consolas, Monaco, Menlo, monospace; font-size: 12px; line-height: 1.8em; white-space: nowrap; display: block; min-height: 1.8em;">&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;env.<span style="color:#61aeee;">step</span>(current_action)</section>
+<section style="color: #abb2bf; font-family: Consolas, Monaco, Menlo, monospace; font-size: 12px; line-height: 1.8em; white-space: nowrap; display: block; min-height: 1.8em;">&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;<span style="color:#61aeee;">update_state</span>(env, current_action)</section>
+<section style="color: #abb2bf; font-family: Consolas, Monaco, Menlo, monospace; font-size: 12px; line-height: 1.8em; white-space: nowrap; display: block; min-height: 1.8em;"></section>
+<section style="color: #abb2bf; font-family: Consolas, Monaco, Menlo, monospace; font-size: 12px; line-height: 1.8em; white-space: nowrap; display: block; min-height: 1.8em;">&nbsp;&nbsp;&nbsp;&nbsp;<span style="color:#c678dd;">def</span> <span style="color:#61aeee;">update_state</span>(env, action):</section>
+<section style="color: #abb2bf; font-family: Consolas, Monaco, Menlo, monospace; font-size: 12px; line-height: 1.8em; white-space: nowrap; display: block; min-height: 1.8em;">&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;<span style="color:#c678dd;">try</span>:</section>
+<section style="color: #abb2bf; font-family: Consolas, Monaco, Menlo, monospace; font-size: 12px; line-height: 1.8em; white-space: nowrap; display: block; min-height: 1.8em;">&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;obs_dict = env.unwrapped.obs_manager.<span style="color:#61aeee;">compute</span>()</section>
+<section style="color: #abb2bf; font-family: Consolas, Monaco, Menlo, monospace; font-size: 12px; line-height: 1.8em; white-space: nowrap; display: block; min-height: 1.8em;">&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;<span style="color:#5c6370;font-style:italic;"># 尝试从观测中读取关节位置</span></section>
+<section style="color: #abb2bf; font-family: Consolas, Monaco, Menlo, monospace; font-size: 12px; line-height: 1.8em; white-space: nowrap; display: block; min-height: 1.8em;">&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;<span style="color:#c678dd;">if</span> <span style="color:#61aeee;">hasattr</span>(env.unwrapped, <span style="color:#98c379;">'scene'</span>):</section>
+<section style="color: #abb2bf; font-family: Consolas, Monaco, Menlo, monospace; font-size: 12px; line-height: 1.8em; white-space: nowrap; display: block; min-height: 1.8em;">&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;robot = env.unwrapped.scene[<span style="color:#98c379;">"robot"</span>]</section>
+<section style="color: #abb2bf; font-family: Consolas, Monaco, Menlo, monospace; font-size: 12px; line-height: 1.8em; white-space: nowrap; display: block; min-height: 1.8em;">&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;jpos = robot.data.joint_pos[<span style="color:#d19a66;">0</span>, :<span style="color:#d19a66;">7</span>].<span style="color:#61aeee;">tolist</span>()</section>
+<section style="color: #abb2bf; font-family: Consolas, Monaco, Menlo, monospace; font-size: 12px; line-height: 1.8em; white-space: nowrap; display: block; min-height: 1.8em;">&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;robot_state[<span style="color:#98c379;">"joint_positions"</span>] = [<span style="color:#61aeee;">round</span>(v, <span style="color:#d19a66;">4</span>) <span style="color:#c678dd;">for</span> v <span style="color:#c678dd;">in</span> jpos]</section>
+<section style="color: #abb2bf; font-family: Consolas, Monaco, Menlo, monospace; font-size: 12px; line-height: 1.8em; white-space: nowrap; display: block; min-height: 1.8em;">&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;<span style="color:#c678dd;">except</span> <span style="color:#e6c07b;">Exception</span>:</section>
+<section style="color: #abb2bf; font-family: Consolas, Monaco, Menlo, monospace; font-size: 12px; line-height: 1.8em; white-space: nowrap; display: block; min-height: 1.8em;">&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;<span style="color:#5c6370;font-style:italic;"># fallback：从 action 反推</span></section>
+<section style="color: #abb2bf; font-family: Consolas, Monaco, Menlo, monospace; font-size: 12px; line-height: 1.8em; white-space: nowrap; display: block; min-height: 1.8em;">&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;robot_state[<span style="color:#98c379;">"joint_positions"</span>] = action[<span style="color:#d19a66;">0</span>, :<span style="color:#d19a66;">7</span>].<span style="color:#61aeee;">tolist</span>()</section>
+<section style="color: #abb2bf; font-family: Consolas, Monaco, Menlo, monospace; font-size: 12px; line-height: 1.8em; white-space: nowrap; display: block; min-height: 1.8em;">&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;robot_state[<span style="color:#98c379;">"timestamp"</span>] = time.<span style="color:#61aeee;">time</span>()</section>
+<section style="color: #abb2bf; font-family: Consolas, Monaco, Menlo, monospace; font-size: 12px; line-height: 1.8em; white-space: nowrap; display: block; min-height: 1.8em;"></section>
+<section style="color: #abb2bf; font-family: Consolas, Monaco, Menlo, monospace; font-size: 12px; line-height: 1.8em; white-space: nowrap; display: block; min-height: 1.8em;">&nbsp;&nbsp;&nbsp;&nbsp;<span style="color:#5c6370;font-style:italic;"># 主循环</span></section>
+<section style="color: #abb2bf; font-family: Consolas, Monaco, Menlo, monospace; font-size: 12px; line-height: 1.8em; white-space: nowrap; display: block; min-height: 1.8em;">&nbsp;&nbsp;&nbsp;&nbsp;<span style="color:#c678dd;">while</span> simulation_app.<span style="color:#61aeee;">is_running</span>():</section>
+<section style="color: #abb2bf; font-family: Consolas, Monaco, Menlo, monospace; font-size: 12px; line-height: 1.8em; white-space: nowrap; display: block; min-height: 1.8em;">&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;<span style="color:#c678dd;">try</span>:</section>
+<section style="color: #abb2bf; font-family: Consolas, Monaco, Menlo, monospace; font-size: 12px; line-height: 1.8em; white-space: nowrap; display: block; min-height: 1.8em;">&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;cmd = command_queue.<span style="color:#61aeee;">get_nowait</span>()</section>
+<section style="color: #abb2bf; font-family: Consolas, Monaco, Menlo, monospace; font-size: 12px; line-height: 1.8em; white-space: nowrap; display: block; min-height: 1.8em;">&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;<span style="color:#61aeee;">apply_command</span>(cmd)</section>
+<section style="color: #abb2bf; font-family: Consolas, Monaco, Menlo, monospace; font-size: 12px; line-height: 1.8em; white-space: nowrap; display: block; min-height: 1.8em;">&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;<span style="color:#c678dd;">except</span> <span style="color:#e6c07b;">Empty</span>:</section>
+<section style="color: #abb2bf; font-family: Consolas, Monaco, Menlo, monospace; font-size: 12px; line-height: 1.8em; white-space: nowrap; display: block; min-height: 1.8em;">&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;<span style="color:#5c6370;font-style:italic;"># 无新指令，保持当前动作</span></section>
+<section style="color: #abb2bf; font-family: Consolas, Monaco, Menlo, monospace; font-size: 12px; line-height: 1.8em; white-space: nowrap; display: block; min-height: 1.8em;">&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;env.<span style="color:#61aeee;">step</span>(current_action)</section>
+<section style="color: #abb2bf; font-family: Consolas, Monaco, Menlo, monospace; font-size: 12px; line-height: 1.8em; white-space: nowrap; display: block; min-height: 1.8em;">&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;<span style="color:#61aeee;">update_state</span>(env, current_action)</section>
+<section style="color: #abb2bf; font-family: Consolas, Monaco, Menlo, monospace; font-size: 12px; line-height: 1.8em; white-space: nowrap; display: block; min-height: 1.8em;"></section>
+<section style="color: #abb2bf; font-family: Consolas, Monaco, Menlo, monospace; font-size: 12px; line-height: 1.8em; white-space: nowrap; display: block; min-height: 1.8em;">&nbsp;&nbsp;&nbsp;&nbsp;env.<span style="color:#61aeee;">close</span>()</section>
+<section style="color: #abb2bf; font-family: Consolas, Monaco, Menlo, monospace; font-size: 12px; line-height: 1.8em; white-space: nowrap; display: block; min-height: 1.8em;"></section>
+<section style="color: #abb2bf; font-family: Consolas, Monaco, Menlo, monospace; font-size: 12px; line-height: 1.8em; white-space: nowrap; display: block; min-height: 1.8em;"></section>
+<section style="color: #abb2bf; font-family: Consolas, Monaco, Menlo, monospace; font-size: 12px; line-height: 1.8em; white-space: nowrap; display: block; min-height: 1.8em;"><span style="color:#5c6370;font-style:italic;"># ── 入口 ─────────────────────────────────────────────────</span></section>
+<section style="color: #abb2bf; font-family: Consolas, Monaco, Menlo, monospace; font-size: 12px; line-height: 1.8em; white-space: nowrap; display: block; min-height: 1.8em;"></section>
+<section style="color: #abb2bf; font-family: Consolas, Monaco, Menlo, monospace; font-size: 12px; line-height: 1.8em; white-space: nowrap; display: block; min-height: 1.8em;"><span style="color:#c678dd;">def</span> <span style="color:#61aeee;">main</span>():</section>
+<section style="color: #abb2bf; font-family: Consolas, Monaco, Menlo, monospace; font-size: 12px; line-height: 1.8em; white-space: nowrap; display: block; min-height: 1.8em;">&nbsp;&nbsp;&nbsp;&nbsp;parser = argparse.<span style="color:#61aeee;">ArgumentParser</span>()</section>
+<section style="color: #abb2bf; font-family: Consolas, Monaco, Menlo, monospace; font-size: 12px; line-height: 1.8em; white-space: nowrap; display: block; min-height: 1.8em;">&nbsp;&nbsp;&nbsp;&nbsp;parser.<span style="color:#61aeee;">add_argument</span>(<span style="color:#98c379;">"--task"</span>, <span style="color:#c678dd;">default</span>=<span style="color:#98c379;">"Isaac-Franka-Lift-v0"</span>)</section>
+<section style="color: #abb2bf; font-family: Consolas, Monaco, Menlo, monospace; font-size: 12px; line-height: 1.8em; white-space: nowrap; display: block; min-height: 1.8em;">&nbsp;&nbsp;&nbsp;&nbsp;parser.<span style="color:#61aeee;">add_argument</span>(<span style="color:#98c379;">"--num_envs"</span>, type=int, <span style="color:#c678dd;">default</span>=<span style="color:#d19a66;">1</span>)</section>
+<section style="color: #abb2bf; font-family: Consolas, Monaco, Menlo, monospace; font-size: 12px; line-height: 1.8em; white-space: nowrap; display: block; min-height: 1.8em;">&nbsp;&nbsp;&nbsp;&nbsp;parser.<span style="color:#61aeee;">add_argument</span>(<span style="color:#98c379;">"--headless"</span>, action=<span style="color:#98c379;">"store_true"</span>)</section>
+<section style="color: #abb2bf; font-family: Consolas, Monaco, Menlo, monospace; font-size: 12px; line-height: 1.8em; white-space: nowrap; display: block; min-height: 1.8em;">&nbsp;&nbsp;&nbsp;&nbsp;parser.<span style="color:#61aeee;">add_argument</span>(<span style="color:#98c379;">"--host"</span>, <span style="color:#c678dd;">default</span>=<span style="color:#98c379;">"0.0.0.0"</span>)</section>
+<section style="color: #abb2bf; font-family: Consolas, Monaco, Menlo, monospace; font-size: 12px; line-height: 1.8em; white-space: nowrap; display: block; min-height: 1.8em;">&nbsp;&nbsp;&nbsp;&nbsp;parser.<span style="color:#61aeee;">add_argument</span>(<span style="color:#98c379;">"--port"</span>, type=int, <span style="color:#c678dd;">default</span>=<span style="color:#d19a66;">8000</span>)</section>
+<section style="color: #abb2bf; font-family: Consolas, Monaco, Menlo, monospace; font-size: 12px; line-height: 1.8em; white-space: nowrap; display: block; min-height: 1.8em;">&nbsp;&nbsp;&nbsp;&nbsp;args = parser.<span style="color:#61aeee;">parse_args</span>()</section>
+<section style="color: #abb2bf; font-family: Consolas, Monaco, Menlo, monospace; font-size: 12px; line-height: 1.8em; white-space: nowrap; display: block; min-height: 1.8em;"></section>
+<section style="color: #abb2bf; font-family: Consolas, Monaco, Menlo, monospace; font-size: 12px; line-height: 1.8em; white-space: nowrap; display: block; min-height: 1.8em;">&nbsp;&nbsp;&nbsp;&nbsp;<span style="color:#5c6370;font-style:italic;"># 子线程跑 FastAPI</span></section>
+<section style="color: #abb2bf; font-family: Consolas, Monaco, Menlo, monospace; font-size: 12px; line-height: 1.8em; white-space: nowrap; display: block; min-height: 1.8em;">&nbsp;&nbsp;&nbsp;&nbsp;server_thread = threading.<span style="color:#61aeee;">Thread</span>(</section>
+<section style="color: #abb2bf; font-family: Consolas, Monaco, Menlo, monospace; font-size: 12px; line-height: 1.8em; white-space: nowrap; display: block; min-height: 1.8em;">&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;target=uvicorn.run,</section>
+<section style="color: #abb2bf; font-family: Consolas, Monaco, Menlo, monospace; font-size: 12px; line-height: 1.8em; white-space: nowrap; display: block; min-height: 1.8em;">&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;kwargs={<span style="color:#98c379;">"app"</span>: app, <span style="color:#98c379;">"host"</span>: args.host, <span style="color:#98c379;">"port"</span>: args.port, <span style="color:#98c379;">"log_level"</span>: <span style="color:#98c379;">"info"</span>},</section>
+<section style="color: #abb2bf; font-family: Consolas, Monaco, Menlo, monospace; font-size: 12px; line-height: 1.8em; white-space: nowrap; display: block; min-height: 1.8em;">&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;daemon=<span style="color:#c678dd;">True</span></section>
+<section style="color: #abb2bf; font-family: Consolas, Monaco, Menlo, monospace; font-size: 12px; line-height: 1.8em; white-space: nowrap; display: block; min-height: 1.8em;">&nbsp;&nbsp;&nbsp;&nbsp;)</section>
+<section style="color: #abb2bf; font-family: Consolas, Monaco, Menlo, monospace; font-size: 12px; line-height: 1.8em; white-space: nowrap; display: block; min-height: 1.8em;">&nbsp;&nbsp;&nbsp;&nbsp;server_thread.<span style="color:#61aeee;">start</span>()</section>
+<section style="color: #abb2bf; font-family: Consolas, Monaco, Menlo, monospace; font-size: 12px; line-height: 1.8em; white-space: nowrap; display: block; min-height: 1.8em;">&nbsp;&nbsp;&nbsp;&nbsp;<span style="color:#61aeee;">print</span>(f<span style="color:#98c379;">"[Server] FastAPI 已启动，监听 {args.host}:{args.port}"</span>)</section>
+<section style="color: #abb2bf; font-family: Consolas, Monaco, Menlo, monospace; font-size: 12px; line-height: 1.8em; white-space: nowrap; display: block; min-height: 1.8em;"></section>
+<section style="color: #abb2bf; font-family: Consolas, Monaco, Menlo, monospace; font-size: 12px; line-height: 1.8em; white-space: nowrap; display: block; min-height: 1.8em;">&nbsp;&nbsp;&nbsp;&nbsp;<span style="color:#5c6370;font-style:italic;"># 主线程跑 IsaacLab（必须在主线程，因为 GPU 渲染）</span></section>
+<section style="color: #abb2bf; font-family: Consolas, Monaco, Menlo, monospace; font-size: 12px; line-height: 1.8em; white-space: nowrap; display: block; min-height: 1.8em;">&nbsp;&nbsp;&nbsp;&nbsp;<span style="color:#61aeee;">run_simulation</span>(args)</section>
+<section style="color: #abb2bf; font-family: Consolas, Monaco, Menlo, monospace; font-size: 12px; line-height: 1.8em; white-space: nowrap; display: block; min-height: 1.8em;"></section>
+<section style="color: #abb2bf; font-family: Consolas, Monaco, Menlo, monospace; font-size: 12px; line-height: 1.8em; white-space: nowrap; display: block; min-height: 1.8em;"></section>
+<section style="color: #abb2bf; font-family: Consolas, Monaco, Menlo, monospace; font-size: 12px; line-height: 1.8em; white-space: nowrap; display: block; min-height: 1.8em;"><span style="color:#c678dd;">if</span> __name__ == <span style="color:#98c379;">"__main__"</span>:</section>
+<section style="color: #abb2bf; font-family: Consolas, Monaco, Menlo, monospace; font-size: 12px; line-height: 1.8em; white-space: nowrap; display: block; min-height: 1.8em;">&nbsp;&nbsp;&nbsp;&nbsp;<span style="color:#61aeee;">main</span>()</section></div></div>
+<h3 style="font-size: 18px; color: #595959; font-weight: bold; border-top: 2px solid #212122; padding: 4px 6px 0; margin: 30px 0 15px; display: block;">3.3 启动服务</h3>
+<div style="border-radius: 5px; box-shadow: rgba(0,0,0,0.55) 0px 2px 10px; margin: 10px 0; overflow: hidden; background: #282c34;"><span style="display: block; height: 30px; width: 100%; background-color: #282c34; background-image: url(https://files.mdnice.com/user/3441/876cad08-0422-409d-bb5a-08afec5da8ee.svg); background-size: 40px; background-repeat: no-repeat; background-position: 10px 10px;"></span><div style="padding: 16px; background: #282c34; border-radius: 0 0 5px 5px; overflow-x: auto;"><section style="color: #abb2bf; font-family: Consolas, Monaco, Menlo, monospace; font-size: 12px; line-height: 1.8em; white-space: nowrap; display: block; min-height: 1.8em;"><span style="color:#c678dd;">conda</span> activate isaaclab</section>
+<section style="color: #abb2bf; font-family: Consolas, Monaco, Menlo, monospace; font-size: 12px; line-height: 1.8em; white-space: nowrap; display: block; min-height: 1.8em;"><span style="color:#c678dd;">python</span> isaaclab_server.py --task <span style="color:#e6c07b;">Isaac</span>-<span style="color:#e6c07b;">Franka</span>-<span style="color:#e6c07b;">Lift</span>-v0 --num_envs <span style="color:#d19a66;">1</span></section></div></div>
+<p style="color: #000; font-size: 15px; line-height: 1.8em; text-align: left; margin: 0; padding: 8px 0;">启动成功后你会看到：</p>
+<ul style="list-style-type: disc; margin: 8px 0; padding-left: 25px; color: #000;"><li><section style="color: #010101; font-size: 15px; line-height: 1.8em; margin: 5px 0;">IsaacLab 仿真窗口弹出，Franka 机械臂在场景中待命</section></li><li><section style="color: #010101; font-size: 15px; line-height: 1.8em; margin: 5px 0;">终端输出 <code style="color: #ef7060; font-size: 14px; background-color: rgba(27,31,35,0.05); margin: 0 2px; padding: 2px 4px; border-radius: 4px; font-family: 'Operator Mono', Consolas, Monaco, Menlo, monospace; word-break: break-all;">Uvicorn running on 0.0.0.0:8000</code></section></li></ul>
+<h3 style="font-size: 18px; color: #595959; font-weight: bold; border-top: 2px solid #212122; padding: 4px 6px 0; margin: 30px 0 15px; display: block;">3.4 放行防火墙</h3>
+<p style="color: #000; font-size: 15px; line-height: 1.8em; text-align: left; margin: 0; padding: 8px 0;">Windows 11 默认阻止外部访问 8000 端口，需要手动放行：</p>
+<ol style="list-style-type: decimal; margin: 8px 0; padding-left: 25px; color: #000;"><li><section style="color: #010101; font-size: 15px; line-height: 1.8em; margin: 5px 0;">按 <code style="color: #ef7060; font-size: 14px; background-color: rgba(27,31,35,0.05); margin: 0 2px; padding: 2px 4px; border-radius: 4px; font-family: 'Operator Mono', Consolas, Monaco, Menlo, monospace; word-break: break-all;">Win + R</code>，输入 <code style="color: #ef7060; font-size: 14px; background-color: rgba(27,31,35,0.05); margin: 0 2px; padding: 2px 4px; border-radius: 4px; font-family: 'Operator Mono', Consolas, Monaco, Menlo, monospace; word-break: break-all;">wf.msc</code>，回车，打开高级防火墙</section></li><li><section style="color: #010101; font-size: 15px; line-height: 1.8em; margin: 5px 0;">左侧点击「入站规则」→ 右侧「新建规则...」</section></li><li><section style="color: #010101; font-size: 15px; line-height: 1.8em; margin: 5px 0;">规则类型选「端口」→ TCP → 特定本地端口填 <code style="color: #ef7060; font-size: 14px; background-color: rgba(27,31,35,0.05); margin: 0 2px; padding: 2px 4px; border-radius: 4px; font-family: 'Operator Mono', Consolas, Monaco, Menlo, monospace; word-break: break-all;">8000</code></section></li><li><section style="color: #010101; font-size: 15px; line-height: 1.8em; margin: 5px 0;">操作选「允许连接」→ 三个配置文件全勾 → 名称填 <code style="color: #ef7060; font-size: 14px; background-color: rgba(27,31,35,0.05); margin: 0 2px; padding: 2px 4px; border-radius: 4px; font-family: 'Operator Mono', Consolas, Monaco, Menlo, monospace; word-break: break-all;">IsaacLab Server</code></section></li></ol>
+<hr style="border: none; border-top: 1px solid #000; margin: 10px 0; height: 1px;"/>
+<h2 style="margin:30px 0 15px;"><span style="display: inline-block; font-size: 18px; color: #fff; background-color: #212122; line-height: 2.4em; padding: 0 30px 0 15px; border-radius: 0 40px 40px 0; font-weight: bold; margin: 30px 0 15px;">四、连通性验证</span></h2>
+<p style="color: #000; font-size: 15px; line-height: 1.8em; text-align: left; margin: 0; padding: 8px 0;"><strong style="color: #ef7060; font-weight: bold;">先在 Mac 上手动测试</strong>，确认网络通畅，再接入 OpenClaw。</p>
+<p style="color: #000; font-size: 15px; line-height: 1.8em; text-align: left; margin: 0; padding: 8px 0;">首先查询 Windows 的局域网 IP：在 Windows 终端运行 <code style="color: #ef7060; font-size: 14px; background-color: rgba(27,31,35,0.05); margin: 0 2px; padding: 2px 4px; border-radius: 4px; font-family: 'Operator Mono', Consolas, Monaco, Menlo, monospace; word-break: break-all;">ipconfig</code>，找 <code style="color: #ef7060; font-size: 14px; background-color: rgba(27,31,35,0.05); margin: 0 2px; padding: 2px 4px; border-radius: 4px; font-family: 'Operator Mono', Consolas, Monaco, Menlo, monospace; word-break: break-all;">以太网</code> 或 <code style="color: #ef7060; font-size: 14px; background-color: rgba(27,31,35,0.05); margin: 0 2px; padding: 2px 4px; border-radius: 4px; font-family: 'Operator Mono', Consolas, Monaco, Menlo, monospace; word-break: break-all;">WLAN</code> 下的 <code style="color: #ef7060; font-size: 14px; background-color: rgba(27,31,35,0.05); margin: 0 2px; padding: 2px 4px; border-radius: 4px; font-family: 'Operator Mono', Consolas, Monaco, Menlo, monospace; word-break: break-all;">IPv4 地址</code>，通常是 <code style="color: #ef7060; font-size: 14px; background-color: rgba(27,31,35,0.05); margin: 0 2px; padding: 2px 4px; border-radius: 4px; font-family: 'Operator Mono', Consolas, Monaco, Menlo, monospace; word-break: break-all;">192.168.x.x</code>。</p>
+<div style="border-radius: 5px; box-shadow: rgba(0,0,0,0.55) 0px 2px 10px; margin: 10px 0; overflow: hidden; background: #282c34;"><span style="display: block; height: 30px; width: 100%; background-color: #282c34; background-image: url(https://files.mdnice.com/user/3441/876cad08-0422-409d-bb5a-08afec5da8ee.svg); background-size: 40px; background-repeat: no-repeat; background-position: 10px 10px;"></span><div style="padding: 16px; background: #282c34; border-radius: 0 0 5px 5px; overflow-x: auto;"><section style="color: #abb2bf; font-family: Consolas, Monaco, Menlo, monospace; font-size: 12px; line-height: 1.8em; white-space: nowrap; display: block; min-height: 1.8em;"><span style="color:#5c6370;font-style:italic;"># 1. 健康检查</span></section>
+<section style="color: #abb2bf; font-family: Consolas, Monaco, Menlo, monospace; font-size: 12px; line-height: 1.8em; white-space: nowrap; display: block; min-height: 1.8em;"><span style="color:#c678dd;">curl</span> http://<span style="color:#d19a66;">192.168.1.100</span>:<span style="color:#d19a66;">8000</span>/health</section>
+<section style="color: #abb2bf; font-family: Consolas, Monaco, Menlo, monospace; font-size: 12px; line-height: 1.8em; white-space: nowrap; display: block; min-height: 1.8em;"></section>
+<section style="color: #abb2bf; font-family: Consolas, Monaco, Menlo, monospace; font-size: 12px; line-height: 1.8em; white-space: nowrap; display: block; min-height: 1.8em;"><span style="color:#5c6370;font-style:italic;"># 2. 获取机械臂当前状态</span></section>
+<section style="color: #abb2bf; font-family: Consolas, Monaco, Menlo, monospace; font-size: 12px; line-height: 1.8em; white-space: nowrap; display: block; min-height: 1.8em;"><span style="color:#c678dd;">curl</span> http://<span style="color:#d19a66;">192.168.1.100</span>:<span style="color:#d19a66;">8000</span>/state</section>
+<section style="color: #abb2bf; font-family: Consolas, Monaco, Menlo, monospace; font-size: 12px; line-height: 1.8em; white-space: nowrap; display: block; min-height: 1.8em;"></section>
+<section style="color: #abb2bf; font-family: Consolas, Monaco, Menlo, monospace; font-size: 12px; line-height: 1.8em; white-space: nowrap; display: block; min-height: 1.8em;"><span style="color:#5c6370;font-style:italic;"># 3. 发送关节位置指令（机械臂回到 home 姿态）</span></section>
+<section style="color: #abb2bf; font-family: Consolas, Monaco, Menlo, monospace; font-size: 12px; line-height: 1.8em; white-space: nowrap; display: block; min-height: 1.8em;"><span style="color:#c678dd;">curl</span> -<span style="color:#e6c07b;">X</span> <span style="color:#e6c07b;">POST</span> http://<span style="color:#d19a66;">192.168.1.100</span>:<span style="color:#d19a66;">8000</span>/command \</section>
+<section style="color: #abb2bf; font-family: Consolas, Monaco, Menlo, monospace; font-size: 12px; line-height: 1.8em; white-space: nowrap; display: block; min-height: 1.8em;">&nbsp;&nbsp;-<span style="color:#e6c07b;">H</span> <span style="color:#98c379;">"Content-Type: application/json"</span> \</section>
+<section style="color: #abb2bf; font-family: Consolas, Monaco, Menlo, monospace; font-size: 12px; line-height: 1.8em; white-space: nowrap; display: block; min-height: 1.8em;">&nbsp;&nbsp;-d <span style="color:#98c379;">'{"command_type":"joint_position","target":[0,0,0,-1.5,0,1.5,0],"duration":2.0}'</span></section>
+<section style="color: #abb2bf; font-family: Consolas, Monaco, Menlo, monospace; font-size: 12px; line-height: 1.8em; white-space: nowrap; display: block; min-height: 1.8em;"></section>
+<section style="color: #abb2bf; font-family: Consolas, Monaco, Menlo, monospace; font-size: 12px; line-height: 1.8em; white-space: nowrap; display: block; min-height: 1.8em;"><span style="color:#5c6370;font-style:italic;"># 4. 打开夹爪</span></section>
+<section style="color: #abb2bf; font-family: Consolas, Monaco, Menlo, monospace; font-size: 12px; line-height: 1.8em; white-space: nowrap; display: block; min-height: 1.8em;"><span style="color:#c678dd;">curl</span> -<span style="color:#e6c07b;">X</span> <span style="color:#e6c07b;">POST</span> http://<span style="color:#d19a66;">192.168.1.100</span>:<span style="color:#d19a66;">8000</span>/command \</section>
+<section style="color: #abb2bf; font-family: Consolas, Monaco, Menlo, monospace; font-size: 12px; line-height: 1.8em; white-space: nowrap; display: block; min-height: 1.8em;">&nbsp;&nbsp;-<span style="color:#e6c07b;">H</span> <span style="color:#98c379;">"Content-Type: application/json"</span> \</section>
+<section style="color: #abb2bf; font-family: Consolas, Monaco, Menlo, monospace; font-size: 12px; line-height: 1.8em; white-space: nowrap; display: block; min-height: 1.8em;">&nbsp;&nbsp;-d <span style="color:#98c379;">'{"command_type":"gripper","target":[1.0]}'</span></section></div></div>
+<p style="color: #000; font-size: 15px; line-height: 1.8em; text-align: left; margin: 0; padding: 8px 0;">观察仿真窗口中机械臂是否响应运动。</p>
+<hr style="border: none; border-top: 1px solid #000; margin: 10px 0; height: 1px;"/>
+<h2 style="margin:30px 0 15px;"><span style="display: inline-block; font-size: 18px; color: #fff; background-color: #212122; line-height: 2.4em; padding: 0 30px 0 15px; border-radius: 0 40px 40px 0; font-weight: bold; margin: 30px 0 15px;">五、Mac 端：OpenClaw Tool 配置</span></h2>
+<h3 style="font-size: 18px; color: #595959; font-weight: bold; border-top: 2px solid #212122; padding: 4px 6px 0; margin: 30px 0 15px; display: block;">5.1 Tool 定义文件</h3>
+<p style="color: #000; font-size: 15px; line-height: 1.8em; text-align: left; margin: 0; padding: 8px 0;">新建目录 <code style="color: #ef7060; font-size: 14px; background-color: rgba(27,31,35,0.05); margin: 0 2px; padding: 2px 4px; border-radius: 4px; font-family: 'Operator Mono', Consolas, Monaco, Menlo, monospace; word-break: break-all;">~/.openclaw/skills/isaaclab-robot/</code>，在其中创建 <code style="color: #ef7060; font-size: 14px; background-color: rgba(27,31,35,0.05); margin: 0 2px; padding: 2px 4px; border-radius: 4px; font-family: 'Operator Mono', Consolas, Monaco, Menlo, monospace; word-break: break-all;">SKILL.md</code>：</p>
+<div style="border-radius: 5px; box-shadow: rgba(0,0,0,0.55) 0px 2px 10px; margin: 10px 0; overflow: hidden; background: #282c34;"><span style="display: block; height: 30px; width: 100%; background-color: #282c34; background-image: url(https://files.mdnice.com/user/3441/876cad08-0422-409d-bb5a-08afec5da8ee.svg); background-size: 40px; background-repeat: no-repeat; background-position: 10px 10px;"></span><div style="padding: 16px; background: #282c34; border-radius: 0 0 5px 5px; overflow-x: auto;"><section style="color: #abb2bf; font-family: Consolas, Monaco, Menlo, monospace; font-size: 12px; line-height: 1.8em; white-space: nowrap; display: block; min-height: 1.8em;">---</section>
+<section style="color: #abb2bf; font-family: Consolas, Monaco, Menlo, monospace; font-size: 12px; line-height: 1.8em; white-space: nowrap; display: block; min-height: 1.8em;">name: isaaclab-robot</section>
+<section style="color: #abb2bf; font-family: Consolas, Monaco, Menlo, monospace; font-size: 12px; line-height: 1.8em; white-space: nowrap; display: block; min-height: 1.8em;">description: 通过 HTTP API 控制 IsaacLab 仿真中的 Franka Panda 机械臂</section>
+<section style="color: #abb2bf; font-family: Consolas, Monaco, Menlo, monospace; font-size: 12px; line-height: 1.8em; white-space: nowrap; display: block; min-height: 1.8em;">emoji: 🦾</section>
+<section style="color: #abb2bf; font-family: Consolas, Monaco, Menlo, monospace; font-size: 12px; line-height: 1.8em; white-space: nowrap; display: block; min-height: 1.8em;">---</section>
+<section style="color: #abb2bf; font-family: Consolas, Monaco, Menlo, monospace; font-size: 12px; line-height: 1.8em; white-space: nowrap; display: block; min-height: 1.8em;"></section>
+<section style="color: #abb2bf; font-family: Consolas, Monaco, Menlo, monospace; font-size: 12px; line-height: 1.8em; white-space: nowrap; display: block; min-height: 1.8em;"># IsaacLab Franka 机械臂控制</section>
+<section style="color: #abb2bf; font-family: Consolas, Monaco, Menlo, monospace; font-size: 12px; line-height: 1.8em; white-space: nowrap; display: block; min-height: 1.8em;"></section>
+<section style="color: #abb2bf; font-family: Consolas, Monaco, Menlo, monospace; font-size: 12px; line-height: 1.8em; white-space: nowrap; display: block; min-height: 1.8em;">你可以使用以下两个工具控制机械臂：</section>
+<section style="color: #abb2bf; font-family: Consolas, Monaco, Menlo, monospace; font-size: 12px; line-height: 1.8em; white-space: nowrap; display: block; min-height: 1.8em;"></section>
+<section style="color: #abb2bf; font-family: Consolas, Monaco, Menlo, monospace; font-size: 12px; line-height: 1.8em; white-space: nowrap; display: block; min-height: 1.8em;">## 工具 1：control_robot_arm</section></div></div>
+<p style="color: #000; font-size: 15px; line-height: 1.8em; text-align: left; margin: 0; padding: 8px 0;">import requests</p>
+<p style="color: #000; font-size: 15px; line-height: 1.8em; text-align: left; margin: 0; padding: 8px 0;">ROBOT_URL = "http://192.168.1.100:8000"  # ← 换成你的 Windows IP</p>
+<p style="color: #000; font-size: 15px; line-height: 1.8em; text-align: left; margin: 0; padding: 8px 0;">def control_robot_arm(     command_type: str,     target: list = None,     duration: float = None ) -&gt; dict:     """     发送控制指令到 Franka 机械臂。</p>
+<p style="color: #000; font-size: 15px; line-height: 1.8em; text-align: left; margin: 0; padding: 8px 0;">    command_type 支持：     - "joint_position": target 为 7 个关节角度（弧度）     - "gripper":        target 为 [0.0~1.0]，0=关闭，1=打开     - "home":           回到初始安全姿态，无需 target     - "reset":          重置仿真环境</p>
+<p style="color: #000; font-size: 15px; line-height: 1.8em; text-align: left; margin: 0; padding: 8px 0;">    duration: 运动时长（秒），建议 1.0~3.0，实现平滑运动     """     payload = {"command_type": command_type}     if target is not None:         payload["target"] = target     if duration is not None:         payload["duration"] = duration</p>
+<p style="color: #000; font-size: 15px; line-height: 1.8em; text-align: left; margin: 0; padding: 8px 0;">    resp = requests.post(f"{ROBOT_URL}/command", json=payload, timeout=5)     return resp.json()</p>
+<div style="border-radius: 5px; box-shadow: rgba(0,0,0,0.55) 0px 2px 10px; margin: 10px 0; overflow: hidden; background: #282c34;"><span style="display: block; height: 30px; width: 100%; background-color: #282c34; background-image: url(https://files.mdnice.com/user/3441/876cad08-0422-409d-bb5a-08afec5da8ee.svg); background-size: 40px; background-repeat: no-repeat; background-position: 10px 10px;"></span><div style="padding: 16px; background: #282c34; border-radius: 0 0 5px 5px; overflow-x: auto;"><section style="color: #abb2bf; font-family: Consolas, Monaco, Menlo, monospace; font-size: 12px; line-height: 1.8em; white-space: nowrap; display: block; min-height: 1.8em;"></section>
+<section style="color: #abb2bf; font-family: Consolas, Monaco, Menlo, monospace; font-size: 12px; line-height: 1.8em; white-space: nowrap; display: block; min-height: 1.8em;"><span style="color:#5c6370;font-style:italic;">## 工具 2：get_robot_state</span></section></div></div>
+<p style="color: #000; font-size: 15px; line-height: 1.8em; text-align: left; margin: 0; padding: 8px 0;">def get_robot_state() -&gt; dict:     """查询机械臂当前关节角度和夹爪状态"""     resp = requests.get(f"{ROBOT_URL}/state", timeout=5)     return resp.json()</p>
+<div style="border-radius: 5px; box-shadow: rgba(0,0,0,0.55) 0px 2px 10px; margin: 10px 0; overflow: hidden; background: #282c34;"><span style="display: block; height: 30px; width: 100%; background-color: #282c34; background-image: url(https://files.mdnice.com/user/3441/876cad08-0422-409d-bb5a-08afec5da8ee.svg); background-size: 40px; background-repeat: no-repeat; background-position: 10px 10px;"></span><div style="padding: 16px; background: #282c34; border-radius: 0 0 5px 5px; overflow-x: auto;"><section style="color: #abb2bf; font-family: Consolas, Monaco, Menlo, monospace; font-size: 12px; line-height: 1.8em; white-space: nowrap; display: block; min-height: 1.8em;"></section>
+<section style="color: #abb2bf; font-family: Consolas, Monaco, Menlo, monospace; font-size: 12px; line-height: 1.8em; white-space: nowrap; display: block; min-height: 1.8em;"><span style="color:#5c6370;font-style:italic;">## Franka Panda 关节说明</span></section>
+<section style="color: #abb2bf; font-family: Consolas, Monaco, Menlo, monospace; font-size: 12px; line-height: 1.8em; white-space: nowrap; display: block; min-height: 1.8em;"></section>
+<section style="color: #abb2bf; font-family: Consolas, Monaco, Menlo, monospace; font-size: 12px; line-height: 1.8em; white-space: nowrap; display: block; min-height: 1.8em;">| 关节 | 名称 | 功能 | 建议范围 |</section>
+<section style="color: #abb2bf; font-family: Consolas, Monaco, Menlo, monospace; font-size: 12px; line-height: 1.8em; white-space: nowrap; display: block; min-height: 1.8em;">|------|------|------|---------|</section>
+<section style="color: #abb2bf; font-family: Consolas, Monaco, Menlo, monospace; font-size: 12px; line-height: 1.8em; white-space: nowrap; display: block; min-height: 1.8em;">| <span style="color:#e6c07b;">J1</span> | 底座旋转 | 左右旋转整个手臂 | <span style="color:#d19a66;">-2.8</span> ~ <span style="color:#d19a66;">2.8</span> |</section>
+<section style="color: #abb2bf; font-family: Consolas, Monaco, Menlo, monospace; font-size: 12px; line-height: 1.8em; white-space: nowrap; display: block; min-height: 1.8em;">| <span style="color:#e6c07b;">J2</span> | 肩部俯仰 | 控制手臂高低 | <span style="color:#d19a66;">-1.7</span> ~ <span style="color:#d19a66;">1.7</span> |</section>
+<section style="color: #abb2bf; font-family: Consolas, Monaco, Menlo, monospace; font-size: 12px; line-height: 1.8em; white-space: nowrap; display: block; min-height: 1.8em;">| <span style="color:#e6c07b;">J3</span> | 上臂旋转 | 上臂绕轴旋转 | <span style="color:#d19a66;">-2.8</span> ~ <span style="color:#d19a66;">2.8</span> |</section>
+<section style="color: #abb2bf; font-family: Consolas, Monaco, Menlo, monospace; font-size: 12px; line-height: 1.8em; white-space: nowrap; display: block; min-height: 1.8em;">| <span style="color:#e6c07b;">J4</span> | 肘部弯曲 | 主要弯曲关节（负值=弯曲） | <span style="color:#d19a66;">-3.0</span> ~ <span style="color:#d19a66;">-0.1</span> |</section>
+<section style="color: #abb2bf; font-family: Consolas, Monaco, Menlo, monospace; font-size: 12px; line-height: 1.8em; white-space: nowrap; display: block; min-height: 1.8em;">| <span style="color:#e6c07b;">J5</span> | 前臂旋转 | 前臂绕轴旋转 | <span style="color:#d19a66;">-2.8</span> ~ <span style="color:#d19a66;">2.8</span> |</section>
+<section style="color: #abb2bf; font-family: Consolas, Monaco, Menlo, monospace; font-size: 12px; line-height: 1.8em; white-space: nowrap; display: block; min-height: 1.8em;">| <span style="color:#e6c07b;">J6</span> | 腕部弯曲 | 腕部上下弯曲 | <span style="color:#d19a66;">-0.1</span> ~ <span style="color:#d19a66;">3.7</span> |</section>
+<section style="color: #abb2bf; font-family: Consolas, Monaco, Menlo, monospace; font-size: 12px; line-height: 1.8em; white-space: nowrap; display: block; min-height: 1.8em;">| <span style="color:#e6c07b;">J7</span> | 腕部旋转 | 末端旋转 | <span style="color:#d19a66;">-2.8</span> ~ <span style="color:#d19a66;">2.8</span> |</section>
+<section style="color: #abb2bf; font-family: Consolas, Monaco, Menlo, monospace; font-size: 12px; line-height: 1.8em; white-space: nowrap; display: block; min-height: 1.8em;"></section>
+<section style="color: #abb2bf; font-family: Consolas, Monaco, Menlo, monospace; font-size: 12px; line-height: 1.8em; white-space: nowrap; display: block; min-height: 1.8em;">**默认 home 姿态**：`[<span style="color:#d19a66;">0.0</span>, <span style="color:#d19a66;">-0.569</span>, <span style="color:#d19a66;">0.0</span>, <span style="color:#d19a66;">-2.810</span>, <span style="color:#d19a66;">0.0</span>, <span style="color:#d19a66;">3.037</span>, <span style="color:#d19a66;">0.741</span>]`</section>
+<section style="color: #abb2bf; font-family: Consolas, Monaco, Menlo, monospace; font-size: 12px; line-height: 1.8em; white-space: nowrap; display: block; min-height: 1.8em;"></section>
+<section style="color: #abb2bf; font-family: Consolas, Monaco, Menlo, monospace; font-size: 12px; line-height: 1.8em; white-space: nowrap; display: block; min-height: 1.8em;"><span style="color:#5c6370;font-style:italic;">## 操作规范</span></section>
+<section style="color: #abb2bf; font-family: Consolas, Monaco, Menlo, monospace; font-size: 12px; line-height: 1.8em; white-space: nowrap; display: block; min-height: 1.8em;"></section>
+<section style="color: #abb2bf; font-family: Consolas, Monaco, Menlo, monospace; font-size: 12px; line-height: 1.8em; white-space: nowrap; display: block; min-height: 1.8em;"><span style="color:#d19a66;">1.</span> **每次操作前先查询状态**，了解当前关节位置再决策</section>
+<section style="color: #abb2bf; font-family: Consolas, Monaco, Menlo, monospace; font-size: 12px; line-height: 1.8em; white-space: nowrap; display: block; min-height: 1.8em;"><span style="color:#d19a66;">2.</span> **小幅增量调整**，每个关节每次变化不超过 <span style="color:#d19a66;">0.5</span> 弧度</section>
+<section style="color: #abb2bf; font-family: Consolas, Monaco, Menlo, monospace; font-size: 12px; line-height: 1.8em; white-space: nowrap; display: block; min-height: 1.8em;"><span style="color:#d19a66;">3.</span> **使用 duration 参数**实现平滑运动，推荐 <span style="color:#d19a66;">1.5</span>~<span style="color:#d19a66;">2.0</span> 秒</section>
+<section style="color: #abb2bf; font-family: Consolas, Monaco, Menlo, monospace; font-size: 12px; line-height: 1.8em; white-space: nowrap; display: block; min-height: 1.8em;"><span style="color:#d19a66;">4.</span> **不确定时先执行 home**，回到安全姿态</section>
+<section style="color: #abb2bf; font-family: Consolas, Monaco, Menlo, monospace; font-size: 12px; line-height: 1.8em; white-space: nowrap; display: block; min-height: 1.8em;"></section>
+<section style="color: #abb2bf; font-family: Consolas, Monaco, Menlo, monospace; font-size: 12px; line-height: 1.8em; white-space: nowrap; display: block; min-height: 1.8em;"><span style="color:#5c6370;font-style:italic;">## 示例交互</span></section>
+<section style="color: #abb2bf; font-family: Consolas, Monaco, Menlo, monospace; font-size: 12px; line-height: 1.8em; white-space: nowrap; display: block; min-height: 1.8em;"></section>
+<section style="color: #abb2bf; font-family: Consolas, Monaco, Menlo, monospace; font-size: 12px; line-height: 1.8em; white-space: nowrap; display: block; min-height: 1.8em;">**用户说**：<span style="color:#98c379;">"把机械臂抬起来"</span></section>
+<section style="color: #abb2bf; font-family: Consolas, Monaco, Menlo, monospace; font-size: 12px; line-height: 1.8em; white-space: nowrap; display: block; min-height: 1.8em;"></section>
+<section style="color: #abb2bf; font-family: Consolas, Monaco, Menlo, monospace; font-size: 12px; line-height: 1.8em; white-space: nowrap; display: block; min-height: 1.8em;">**<span style="color:#e6c07b;">Agent</span> 操作步骤**：</section>
+<section style="color: #abb2bf; font-family: Consolas, Monaco, Menlo, monospace; font-size: 12px; line-height: 1.8em; white-space: nowrap; display: block; min-height: 1.8em;"><span style="color:#d19a66;">1.</span> `<span style="color:#61aeee;">get_robot_state</span>()` → 获取当前关节位置</section>
+<section style="color: #abb2bf; font-family: Consolas, Monaco, Menlo, monospace; font-size: 12px; line-height: 1.8em; white-space: nowrap; display: block; min-height: 1.8em;"><span style="color:#d19a66;">2.</span> <span style="color:#e6c07b;">J2</span>（肩部俯仰）控制高低，将其从 <span style="color:#d19a66;">-0.569</span> 减小至 <span style="color:#d19a66;">-1.2</span></section>
+<section style="color: #abb2bf; font-family: Consolas, Monaco, Menlo, monospace; font-size: 12px; line-height: 1.8em; white-space: nowrap; display: block; min-height: 1.8em;"><span style="color:#d19a66;">3.</span> `<span style="color:#61aeee;">control_robot_arm</span>(<span style="color:#98c379;">"joint_position"</span>, [<span style="color:#d19a66;">0.0</span>, <span style="color:#d19a66;">-1.2</span>, <span style="color:#d19a66;">0.0</span>, <span style="color:#d19a66;">-2.81</span>, <span style="color:#d19a66;">0.0</span>, <span style="color:#d19a66;">3.037</span>, <span style="color:#d19a66;">0.741</span>], duration=<span style="color:#d19a66;">2.0</span>)`</section>
+<section style="color: #abb2bf; font-family: Consolas, Monaco, Menlo, monospace; font-size: 12px; line-height: 1.8em; white-space: nowrap; display: block; min-height: 1.8em;"><span style="color:#d19a66;">4.</span> 再次 `<span style="color:#61aeee;">get_robot_state</span>()` 确认到位</section>
+<section style="color: #abb2bf; font-family: Consolas, Monaco, Menlo, monospace; font-size: 12px; line-height: 1.8em; white-space: nowrap; display: block; min-height: 1.8em;"></section>
+<section style="color: #abb2bf; font-family: Consolas, Monaco, Menlo, monospace; font-size: 12px; line-height: 1.8em; white-space: nowrap; display: block; min-height: 1.8em;">**用户说**：<span style="color:#98c379;">"打开夹爪"</span></section>
+<section style="color: #abb2bf; font-family: Consolas, Monaco, Menlo, monospace; font-size: 12px; line-height: 1.8em; white-space: nowrap; display: block; min-height: 1.8em;"></section>
+<section style="color: #abb2bf; font-family: Consolas, Monaco, Menlo, monospace; font-size: 12px; line-height: 1.8em; white-space: nowrap; display: block; min-height: 1.8em;">`<span style="color:#61aeee;">control_robot_arm</span>(<span style="color:#98c379;">"gripper"</span>, [<span style="color:#d19a66;">1.0</span>])`</section>
+<section style="color: #abb2bf; font-family: Consolas, Monaco, Menlo, monospace; font-size: 12px; line-height: 1.8em; white-space: nowrap; display: block; min-height: 1.8em;"></section>
+<section style="color: #abb2bf; font-family: Consolas, Monaco, Menlo, monospace; font-size: 12px; line-height: 1.8em; white-space: nowrap; display: block; min-height: 1.8em;">**用户说**：<span style="color:#98c379;">"回到初始位置"</span></section>
+<section style="color: #abb2bf; font-family: Consolas, Monaco, Menlo, monospace; font-size: 12px; line-height: 1.8em; white-space: nowrap; display: block; min-height: 1.8em;"></section>
+<section style="color: #abb2bf; font-family: Consolas, Monaco, Menlo, monospace; font-size: 12px; line-height: 1.8em; white-space: nowrap; display: block; min-height: 1.8em;">`<span style="color:#61aeee;">control_robot_arm</span>(<span style="color:#98c379;">"home"</span>)`</section></div></div>
+<h3 style="font-size: 18px; color: #595959; font-weight: bold; border-top: 2px solid #212122; padding: 4px 6px 0; margin: 30px 0 15px; display: block;">5.2 注册 Skill</h3>
+<div style="border-radius: 5px; box-shadow: rgba(0,0,0,0.55) 0px 2px 10px; margin: 10px 0; overflow: hidden; background: #282c34;"><span style="display: block; height: 30px; width: 100%; background-color: #282c34; background-image: url(https://files.mdnice.com/user/3441/876cad08-0422-409d-bb5a-08afec5da8ee.svg); background-size: 40px; background-repeat: no-repeat; background-position: 10px 10px;"></span><div style="padding: 16px; background: #282c34; border-radius: 0 0 5px 5px; overflow-x: auto;"><section style="color: #abb2bf; font-family: Consolas, Monaco, Menlo, monospace; font-size: 12px; line-height: 1.8em; white-space: nowrap; display: block; min-height: 1.8em;"><span style="color:#5c6370;font-style:italic;"># 确认文件路径正确</span></section>
+<section style="color: #abb2bf; font-family: Consolas, Monaco, Menlo, monospace; font-size: 12px; line-height: 1.8em; white-space: nowrap; display: block; min-height: 1.8em;"><span style="color:#c678dd;">ls</span> ~/.openclaw/skills/isaaclab-robot/<span style="color:#e6c07b;">SKILL</span>.md</section>
+<section style="color: #abb2bf; font-family: Consolas, Monaco, Menlo, monospace; font-size: 12px; line-height: 1.8em; white-space: nowrap; display: block; min-height: 1.8em;"></section>
+<section style="color: #abb2bf; font-family: Consolas, Monaco, Menlo, monospace; font-size: 12px; line-height: 1.8em; white-space: nowrap; display: block; min-height: 1.8em;"><span style="color:#5c6370;font-style:italic;"># 重启 OpenClaw daemon 使 skill 生效</span></section>
+<section style="color: #abb2bf; font-family: Consolas, Monaco, Menlo, monospace; font-size: 12px; line-height: 1.8em; white-space: nowrap; display: block; min-height: 1.8em;">openclaw gateway restart</section></div></div>
+<hr style="border: none; border-top: 1px solid #000; margin: 10px 0; height: 1px;"/>
+<h2 style="margin:30px 0 15px;"><span style="display: inline-block; font-size: 18px; color: #fff; background-color: #212122; line-height: 2.4em; padding: 0 30px 0 15px; border-radius: 0 40px 40px 0; font-weight: bold; margin: 30px 0 15px;">六、端到端测试</span></h2>
+<p style="color: #000; font-size: 15px; line-height: 1.8em; text-align: left; margin: 0; padding: 8px 0;">OpenClaw 启动后，依次发送以下自然语言指令，观察仿真中机械臂的响应：</p>
+<div style="border-radius: 5px; box-shadow: rgba(0,0,0,0.55) 0px 2px 10px; margin: 10px 0; overflow: hidden; background: #282c34;"><span style="display: block; height: 30px; width: 100%; background-color: #282c34; background-image: url(https://files.mdnice.com/user/3441/876cad08-0422-409d-bb5a-08afec5da8ee.svg); background-size: 40px; background-repeat: no-repeat; background-position: 10px 10px;"></span><div style="padding: 16px; background: #282c34; border-radius: 0 0 5px 5px; overflow-x: auto;"><section style="color: #abb2bf; font-family: Consolas, Monaco, Menlo, monospace; font-size: 12px; line-height: 1.8em; white-space: nowrap; display: block; min-height: 1.8em;"><span style="color:#98c379;">"查看机械臂当前状态"</span></section>
+<section style="color: #abb2bf; font-family: Consolas, Monaco, Menlo, monospace; font-size: 12px; line-height: 1.8em; white-space: nowrap; display: block; min-height: 1.8em;"><span style="color:#98c379;">"把机械臂抬起来"</span></section>
+<section style="color: #abb2bf; font-family: Consolas, Monaco, Menlo, monospace; font-size: 12px; line-height: 1.8em; white-space: nowrap; display: block; min-height: 1.8em;"><span style="color:#98c379;">"向左转一点"</span></section>
+<section style="color: #abb2bf; font-family: Consolas, Monaco, Menlo, monospace; font-size: 12px; line-height: 1.8em; white-space: nowrap; display: block; min-height: 1.8em;"><span style="color:#98c379;">"打开夹爪"</span></section>
+<section style="color: #abb2bf; font-family: Consolas, Monaco, Menlo, monospace; font-size: 12px; line-height: 1.8em; white-space: nowrap; display: block; min-height: 1.8em;"><span style="color:#98c379;">"关闭夹爪"</span></section>
+<section style="color: #abb2bf; font-family: Consolas, Monaco, Menlo, monospace; font-size: 12px; line-height: 1.8em; white-space: nowrap; display: block; min-height: 1.8em;"><span style="color:#98c379;">"回到初始位置"</span></section>
+<section style="color: #abb2bf; font-family: Consolas, Monaco, Menlo, monospace; font-size: 12px; line-height: 1.8em; white-space: nowrap; display: block; min-height: 1.8em;"><span style="color:#98c379;">"重置仿真环境"</span></section></div></div>
+<hr style="border: none; border-top: 1px solid #000; margin: 10px 0; height: 1px;"/>
+<h2 style="margin:30px 0 15px;"><span style="display: inline-block; font-size: 18px; color: #fff; background-color: #212122; line-height: 2.4em; padding: 0 30px 0 15px; border-radius: 0 40px 40px 0; font-weight: bold; margin: 30px 0 15px;">七、常见问题排查</span></h2>
+<p style="color: #000; font-size: 15px; line-height: 1.8em; text-align: left; margin: 0; padding: 8px 0;"><strong style="color: #ef7060; font-weight: bold;">问：curl 没有响应或超时</strong></p>
+<p style="color: #000; font-size: 15px; line-height: 1.8em; text-align: left; margin: 0; padding: 8px 0;">先确认两台机器能互相 ping 通。如果 ping 不通，99% 是 VPN 在捣乱——关掉 VPN 再试。防火墙也需要确认 8000 端口入站规则已添加。</p>
+<p style="color: #000; font-size: 15px; line-height: 1.8em; text-align: left; margin: 0; padding: 8px 0;"><strong style="color: #ef7060; font-weight: bold;">问：仿真窗口弹出后机械臂不动</strong></p>
+<p style="color: #000; font-size: 15px; line-height: 1.8em; text-align: left; margin: 0; padding: 8px 0;">检查 <code style="color: #ef7060; font-size: 14px; background-color: rgba(27,31,35,0.05); margin: 0 2px; padding: 2px 4px; border-radius: 4px; font-family: 'Operator Mono', Consolas, Monaco, Menlo, monospace; word-break: break-all;">command_queue</code> 是否满了（默认限制 10 条）。也可以先用 curl 直接发指令排查，绕过 OpenClaw 验证服务端是否正常工作。</p>
+<p style="color: #000; font-size: 15px; line-height: 1.8em; text-align: left; margin: 0; padding: 8px 0;"><strong style="color: #ef7060; font-weight: bold;">问：action 维度报错</strong></p>
+<p style="color: #000; font-size: 15px; line-height: 1.8em; text-align: left; margin: 0; padding: 8px 0;">不同 IsaacLab 任务的 action_dim 不同（有的是 8，有的是 9）。代码中已做 <code style="color: #ef7060; font-size: 14px; background-color: rgba(27,31,35,0.05); margin: 0 2px; padding: 2px 4px; border-radius: 4px; font-family: 'Operator Mono', Consolas, Monaco, Menlo, monospace; word-break: break-all;">min(len(target), 7, action_dim)</code> 的自动截断，通常能兼容。如果报错，用 <code style="color: #ef7060; font-size: 14px; background-color: rgba(27,31,35,0.05); margin: 0 2px; padding: 2px 4px; border-radius: 4px; font-family: 'Operator Mono', Consolas, Monaco, Menlo, monospace; word-break: break-all;">print(env.action_space.shape)</code> 确认实际维度后对应调整。</p>
+<p style="color: #000; font-size: 15px; line-height: 1.8em; text-align: left; margin: 0; padding: 8px 0;"><strong style="color: #ef7060; font-weight: bold;">问：OpenClaw 找不到 skill</strong></p>
+<p style="color: #000; font-size: 15px; line-height: 1.8em; text-align: left; margin: 0; padding: 8px 0;">确认文件夹名和 <code style="color: #ef7060; font-size: 14px; background-color: rgba(27,31,35,0.05); margin: 0 2px; padding: 2px 4px; border-radius: 4px; font-family: 'Operator Mono', Consolas, Monaco, Menlo, monospace; word-break: break-all;">SKILL.md</code> 内 frontmatter 的 <code style="color: #ef7060; font-size: 14px; background-color: rgba(27,31,35,0.05); margin: 0 2px; padding: 2px 4px; border-radius: 4px; font-family: 'Operator Mono', Consolas, Monaco, Menlo, monospace; word-break: break-all;">name</code> 字段一致，并且执行了 <code style="color: #ef7060; font-size: 14px; background-color: rgba(27,31,35,0.05); margin: 0 2px; padding: 2px 4px; border-radius: 4px; font-family: 'Operator Mono', Consolas, Monaco, Menlo, monospace; word-break: break-all;">openclaw gateway restart</code>。</p>
+<hr style="border: none; border-top: 1px solid #000; margin: 10px 0; height: 1px;"/>
+<h2 style="margin:30px 0 15px;"><span style="display: inline-block; font-size: 18px; color: #fff; background-color: #212122; line-height: 2.4em; padding: 0 30px 0 15px; border-radius: 0 40px 40px 0; font-weight: bold; margin: 30px 0 15px;">八、扩展方向</span></h2>
+<p style="color: #000; font-size: 15px; line-height: 1.8em; text-align: left; margin: 0; padding: 8px 0;">当前方案跑通了最核心的链路：自然语言 → LLM 解析 → HTTP → IsaacLab → 机械臂运动。</p>
+<p style="color: #000; font-size: 15px; line-height: 1.8em; text-align: left; margin: 0; padding: 8px 0;">后续可以在这个基础上扩展：</p>
+<ul style="list-style-type: disc; margin: 8px 0; padding-left: 25px; color: #000;"><li><section style="color: #010101; font-size: 15px; line-height: 1.8em; margin: 5px 0;"><strong style="color: #ef7060; font-weight: bold;">接入真实机械臂</strong>：将 <code style="color: #ef7060; font-size: 14px; background-color: rgba(27,31,35,0.05); margin: 0 2px; padding: 2px 4px; border-radius: 4px; font-family: 'Operator Mono', Consolas, Monaco, Menlo, monospace; word-break: break-all;">env.step()</code> 替换为真实机械臂的 SDK 调用（如 libfranka），HTTP 接口层完全不用改动</section></li><li><section style="color: #010101; font-size: 15px; line-height: 1.8em; margin: 5px 0;"><strong style="color: #ef7060; font-weight: bold;">视觉反馈</strong>：在 <code style="color: #ef7060; font-size: 14px; background-color: rgba(27,31,35,0.05); margin: 0 2px; padding: 2px 4px; border-radius: 4px; font-family: 'Operator Mono', Consolas, Monaco, Menlo, monospace; word-break: break-all;">/state</code> 接口里加入相机图像（Base64 编码），让 Agent 能"看到"场景做闭环决策</section></li><li><section style="color: #010101; font-size: 15px; line-height: 1.8em; margin: 5px 0;"><strong style="color: #ef7060; font-weight: bold;">逆运动学控制</strong>：用 IsaacLab 的 <code style="color: #ef7060; font-size: 14px; background-color: rgba(27,31,35,0.05); margin: 0 2px; padding: 2px 4px; border-radius: 4px; font-family: 'Operator Mono', Consolas, Monaco, Menlo, monospace; word-break: break-all;">DifferentialIKController</code> 替代直接关节控制，支持指定末端执行器的三维坐标</section></li></ul>
+<hr style="border: none; border-top: 1px solid #000; margin: 10px 0; height: 1px;"/>
+<p style="color: #000; font-size: 15px; line-height: 1.8em; text-align: left; margin: 0; padding: 8px 0;"><em style="color: #ef7060; font-style: italic;">本文方案基于 Isaac Lab + OpenClaw 实际验证，如有问题欢迎评论区交流。</em></p>
 </section>
-
-<div class="container">
-
-  <!-- ═══════════════ SECTION 1: 环境要求 ═══════════════ -->
-  <section class="section">
-    <div class="section-header">
-      <div class="section-num">01</div>
-      <h2 class="section-title">环境要求</h2>
-    </div>
-
-    <div class="table-wrap">
-      <table>
-        <thead>
-          <tr>
-            <th>设备</th>
-            <th>系统</th>
-            <th>所需软件</th>
-            <th>角色</th>
-          </tr>
-        </thead>
-        <tbody>
-          <tr>
-            <td>Mac</td>
-            <td>macOS</td>
-            <td>OpenClaw（npm 全局安装）</td>
-            <td style="color:var(--accent)">指令发起端</td>
-          </tr>
-          <tr>
-            <td>Windows 台式机</td>
-            <td>Windows 11</td>
-            <td>IsaacLab（conda）、FastAPI、uvicorn</td>
-            <td style="color:var(--accent2)">仿真执行端</td>
-          </tr>
-        </tbody>
-      </table>
-    </div>
-
-    <div class="callout info">
-      <span class="callout-icon">ℹ️</span>
-      <div class="callout-body">
-        两台设备接入同一局域网（WiFi 或有线均可）。通过 <code>ping &lt;对方IP&gt;</code> 验证网络互通后再进行后续步骤。
-      </div>
-    </div>
-
-    <div class="callout warn">
-      <span class="callout-icon">⚠️</span>
-      <div class="callout-body">
-        <strong>设计关键</strong>：IsaacLab 仿真循环是同步阻塞的，FastAPI 是异步的，二者不能在同一线程运行。解决方法：主线程跑仿真，子线程跑 FastAPI，通过 Python 标准库 <code>queue.Queue</code> 通信，零额外依赖。
-      </div>
-    </div>
-  </section>
-
-  <!-- ═══════════════ SECTION 2: Windows 服务端 ═══════════════ -->
-  <section class="section">
-    <div class="section-header">
-      <div class="section-num">02</div>
-      <h2 class="section-title">Windows 端：IsaacLab HTTP Server</h2>
-    </div>
-
-    <div class="step-card">
-      <div class="step-card-title">安装依赖</div>
-      <div class="code-wrap">
-        <div class="code-header">
-          <div class="code-dot red"></div>
-          <div class="code-dot yellow"></div>
-          <div class="code-dot green"></div>
-          <span class="code-lang">bash</span>
-        </div>
-        <pre>conda activate isaaclab
-pip install fastapi uvicorn</pre>
-      </div>
-    </div>
-
-    <div class="step-card">
-      <div class="step-card-title">核心服务代码（isaaclab_server.py）</div>
-      <p>新建文件 <code>isaaclab_server.py</code>，这是整个方案最核心的一个文件：</p>
-      <div class="code-wrap">
-        <div class="code-header">
-          <div class="code-dot red"></div>
-          <div class="code-dot yellow"></div>
-          <div class="code-dot green"></div>
-          <span class="code-lang">python</span>
-        </div>
-        <pre><span class="cmt">"""
-IsaacLab + FastAPI Server
-启动: python isaaclab_server.py --task Isaac-Franka-Lift-v0 --num_envs 1
-"""</span>
-
-<span class="kw">import</span> argparse, threading, time
-<span class="kw">from</span> queue <span class="kw">import</span> Queue, Empty
-<span class="kw">from</span> typing <span class="kw">import</span> Optional
-<span class="kw">import</span> torch
-<span class="kw">from</span> fastapi <span class="kw">import</span> FastAPI, HTTPException
-<span class="kw">from</span> fastapi.middleware.cors <span class="kw">import</span> CORSMiddleware
-<span class="kw">from</span> pydantic <span class="kw">import</span> BaseModel, Field
-<span class="kw">import</span> uvicorn
-
-<span class="cmt"># ── 数据模型 ──────────────────────────────────</span>
-<span class="kw">class</span> <span class="cls">RobotCommand</span>(BaseModel):
-    command_type: <span class="cls">str</span> <span class="cmt"># joint_position | gripper | reset | home</span>
-    target: Optional[list[float]] = <span class="num">None</span>
-    duration: Optional[float] = <span class="num">None</span>
-
-<span class="cmt"># ── 全局状态 ──────────────────────────────────</span>
-command_queue = <span class="fn">Queue</span>(maxsize=<span class="num">10</span>)
-robot_state = {
-    <span class="str">"joint_positions"</span>: [<span class="num">0.0</span>] * <span class="num">7</span>,
-    <span class="str">"gripper_open"</span>: <span class="num">1.0</span>,
-    <span class="str">"timestamp"</span>: <span class="num">0.0</span>
-}
-HOME_JOINTS = [<span class="num">0.0</span>, <span class="num">-0.569</span>, <span class="num">0.0</span>, <span class="num">-2.810</span>, <span class="num">0.0</span>, <span class="num">3.037</span>, <span class="num">0.741</span>]
-
-<span class="cmt"># ── FastAPI 路由 ──────────────────────────────</span>
-app = <span class="fn">FastAPI</span>(title=<span class="str">"IsaacLab Robot Server"</span>)
-app.<span class="fn">add_middleware</span>(CORSMiddleware, allow_origins=[<span class="str">"*"</span>],
-                   allow_methods=[<span class="str">"*"</span>], allow_headers=[<span class="str">"*"</span>])
-
-<span class="dec">@app.get</span>(<span class="str">"/health"</span>)
-<span class="kw">async def</span> <span class="fn">health</span>():
-    <span class="kw">return</span> {<span class="str">"status"</span>: <span class="str">"ok"</span>, <span class="str">"timestamp"</span>: time.<span class="fn">time</span>()}
-
-<span class="dec">@app.get</span>(<span class="str">"/state"</span>)
-<span class="kw">async def</span> <span class="fn">get_state</span>():
-    <span class="kw">return</span> robot_state
-
-<span class="dec">@app.post</span>(<span class="str">"/command"</span>)
-<span class="kw">async def</span> <span class="fn">send_command</span>(cmd: RobotCommand):
-    <span class="kw">if</span> command_queue.<span class="fn">full</span>():
-        <span class="kw">raise</span> <span class="fn">HTTPException</span>(status_code=<span class="num">429</span>, detail=<span class="str">"队列已满，请稍后重试"</span>)
-    command_queue.<span class="fn">put</span>(cmd.<span class="fn">model_dump</span>())
-    <span class="kw">return</span> {<span class="str">"status"</span>: <span class="str">"queued"</span>, <span class="str">"command_type"</span>: cmd.command_type}
-
-<span class="dec">@app.post</span>(<span class="str">"/reset"</span>)
-<span class="kw">async def</span> <span class="fn">reset</span>():
-    command_queue.<span class="fn">put</span>({<span class="str">"command_type"</span>: <span class="str">"reset"</span>, <span class="str">"target"</span>: <span class="num">None</span>, <span class="str">"duration"</span>: <span class="num">None</span>})
-    <span class="kw">return</span> {<span class="str">"status"</span>: <span class="str">"reset queued"</span>}
-
-<span class="cmt"># ── 仿真主循环 ────────────────────────────────</span>
-<span class="kw">def</span> <span class="fn">run_simulation</span>(args):
-    <span class="kw">from</span> isaaclab.app <span class="kw">import</span> AppLauncher
-    launcher = <span class="fn">AppLauncher</span>(args)
-    simulation_app = launcher.app
-
-    <span class="kw">import</span> gymnasium <span class="kw">as</span> gym
-    <span class="kw">import</span> isaaclab_tasks  <span class="cmt"># noqa: F401</span>
-
-    env = gym.<span class="fn">make</span>(args.task, render_mode=<span class="str">"human"</span>)
-    obs, _ = env.<span class="fn">reset</span>()
-    action_dim = env.action_space.shape[-<span class="num">1</span>]
-    current_action = torch.<span class="fn">zeros</span>(<span class="num">1</span>, action_dim)
-    <span class="fn">print</span>(<span class="str">f"[Server] 环境启动: {args.task}, action_dim={action_dim}"</span>)
-
-    <span class="kw">def</span> <span class="fn">apply_command</span>(cmd):
-        <span class="kw">nonlocal</span> current_action
-        ctype, target, duration = cmd[<span class="str">"command_type"</span>], cmd.get(<span class="str">"target"</span>), cmd.get(<span class="str">"duration"</span>, <span class="num">1.0</span>) <span class="kw">or</span> <span class="num">1.0</span>
-
-        <span class="kw">if</span> ctype <span class="kw">in</span> (<span class="str">"reset"</span>, <span class="str">"home"</span>):
-            env.<span class="fn">reset</span>()
-            new_action = torch.<span class="fn">zeros</span>(<span class="num">1</span>, action_dim)
-            <span class="kw">if</span> ctype == <span class="str">"home"</span>:
-                new_action[<span class="num">0</span>, :<span class="num">7</span>] = torch.<span class="fn">tensor</span>(HOME_JOINTS)
-            current_action = new_action
-
-        <span class="kw">elif</span> ctype == <span class="str">"joint_position"</span> <span class="kw">and</span> target:
-            new_action = torch.<span class="fn">zeros</span>(<span class="num">1</span>, action_dim)
-            n = <span class="fn">min</span>(<span class="fn">len</span>(target), <span class="num">7</span>, action_dim)
-            new_action[<span class="num">0</span>, :n] = torch.<span class="fn">tensor</span>(target[:n], dtype=torch.float32)
-            <span class="cmt"># 平滑插值</span>
-            steps = <span class="fn">max</span>(<span class="num">1</span>, <span class="fn">int</span>(duration * <span class="num">60</span>))
-            start = current_action.<span class="fn">clone</span>()
-            <span class="kw">for</span> i <span class="kw">in</span> <span class="fn">range</span>(steps):
-                alpha = (i + <span class="num">1</span>) / steps
-                env.<span class="fn">step</span>(start + alpha * (new_action - start))
-            current_action = new_action
-            <span class="kw">return</span>
-
-        <span class="kw">elif</span> ctype == <span class="str">"gripper"</span> <span class="kw">and</span> target:
-            g = <span class="fn">float</span>(target[<span class="num">0</span>])
-            <span class="kw">if</span> action_dim >= <span class="num">9</span>: current_action[<span class="num">0</span>, <span class="num">7</span>:<span class="num">9</span>] = g
-            <span class="kw">elif</span> action_dim >= <span class="num">8</span>: current_action[<span class="num">0</span>, <span class="num">7</span>] = g
-            robot_state[<span class="str">"gripper_open"</span>] = g
-
-        env.<span class="fn">step</span>(current_action)
-        robot_state[<span class="str">"timestamp"</span>] = time.<span class="fn">time</span>()
-
-    <span class="kw">while</span> simulation_app.<span class="fn">is_running</span>():
-        <span class="kw">try</span>:
-            <span class="fn">apply_command</span>(command_queue.<span class="fn">get_nowait</span>())
-        <span class="kw">except</span> Empty:
-            env.<span class="fn">step</span>(current_action)
-    env.<span class="fn">close</span>()
-
-<span class="cmt"># ── 入口 ──────────────────────────────────────</span>
-<span class="kw">def</span> <span class="fn">main</span>():
-    parser = argparse.<span class="fn">ArgumentParser</span>()
-    parser.<span class="fn">add_argument</span>(<span class="str">"--task"</span>, default=<span class="str">"Isaac-Franka-Lift-v0"</span>)
-    parser.<span class="fn">add_argument</span>(<span class="str">"--num_envs"</span>, type=int, default=<span class="num">1</span>)
-    parser.<span class="fn">add_argument</span>(<span class="str">"--headless"</span>, action=<span class="str">"store_true"</span>)
-    parser.<span class="fn">add_argument</span>(<span class="str">"--port"</span>, type=int, default=<span class="num">8000</span>)
-    args = parser.<span class="fn">parse_args</span>()
-
-    <span class="cmt"># 子线程跑 FastAPI，主线程跑 IsaacLab（GPU渲染需要主线程）</span>
-    threading.<span class="fn">Thread</span>(
-        target=uvicorn.run,
-        kwargs={<span class="str">"app"</span>: app, <span class="str">"host"</span>: <span class="str">"0.0.0.0"</span>, <span class="str">"port"</span>: args.port},
-        daemon=<span class="num">True</span>
-    ).<span class="fn">start</span>()
-    <span class="fn">print</span>(<span class="str">f"[Server] FastAPI 已启动，监听 0.0.0.0:{args.port}"</span>)
-    <span class="fn">run_simulation</span>(args)
-
-<span class="kw">if</span> __name__ == <span class="str">"__main__"</span>:
-    <span class="fn">main</span>()</pre>
-      </div>
-    </div>
-
-    <div class="step-card">
-      <div class="step-card-title">启动服务</div>
-      <div class="code-wrap">
-        <div class="code-header">
-          <div class="code-dot red"></div>
-          <div class="code-dot yellow"></div>
-          <div class="code-dot green"></div>
-          <span class="code-lang">bash</span>
-        </div>
-        <pre>conda activate isaaclab
-python isaaclab_server.py --task Isaac-Franka-Lift-v0 --num_envs 1</pre>
-      </div>
-      <div class="callout success">
-        <span class="callout-icon">✅</span>
-        <div class="callout-body">
-          启动成功后：IsaacLab 仿真窗口弹出，Franka 机械臂在场景中待命；终端输出 <code>Uvicorn running on 0.0.0.0:8000</code>
-        </div>
-      </div>
-    </div>
-
-    <div class="step-card">
-      <div class="step-card-title">放行 Windows 防火墙</div>
-      <ul class="checklist">
-        <li>按 <code>Win + R</code>，输入 <code>wf.msc</code>，回车，打开高级防火墙</li>
-        <li>左侧「入站规则」→ 右侧「新建规则...」</li>
-        <li>规则类型选「端口」→ TCP → 特定本地端口填 <code>8000</code></li>
-        <li>操作选「允许连接」→ 三个配置文件全勾</li>
-        <li>名称填 <code>IsaacLab Server</code> → 点「完成」</li>
-      </ul>
-    </div>
-  </section>
-
-  <!-- ═══════════════ SECTION 3: 连通性验证 ═══════════════ -->
-  <section class="section">
-    <div class="section-header">
-      <div class="section-num">03</div>
-      <h2 class="section-title">连通性验证</h2>
-    </div>
-
-    <p>先用 curl 手动测试，绕开 OpenClaw 确认服务端正常，再进行后续步骤。<br>
-    在 Windows 终端运行 <code>ipconfig</code>，找 WLAN 下的 IPv4 地址（通常是 <code>192.168.x.x</code>）。</p>
-
-    <div class="code-wrap">
-      <div class="code-header">
-        <div class="code-dot red"></div>
-        <div class="code-dot yellow"></div>
-        <div class="code-dot green"></div>
-        <span class="code-lang">bash · Mac 终端</span>
-      </div>
-      <pre><span class="cmt"># 1. 健康检查</span>
-curl http://<span class="str">192.168.1.100</span>:<span class="num">8000</span>/health
-
-<span class="cmt"># 2. 获取机械臂当前状态</span>
-curl http://<span class="str">192.168.1.100</span>:<span class="num">8000</span>/state
-
-<span class="cmt"># 3. 发送关节位置指令（平滑运动 2 秒）</span>
-curl -X POST http://<span class="str">192.168.1.100</span>:<span class="num">8000</span>/command \
-  -H <span class="str">"Content-Type: application/json"</span> \
-  -d <span class="str">'{"command_type":"joint_position","target":[0,0,0,-1.5,0,1.5,0],"duration":2.0}'</span>
-
-<span class="cmt"># 4. 打开夹爪</span>
-curl -X POST http://<span class="str">192.168.1.100</span>:<span class="num">8000</span>/command \
-  -H <span class="str">"Content-Type: application/json"</span> \
-  -d <span class="str">'{"command_type":"gripper","target":[1.0]}'</span></pre>
-    </div>
-    <div class="callout info">
-      <span class="callout-icon">💡</span>
-      <div class="callout-body">把 <code>192.168.1.100</code> 替换成你自己的 Windows 局域网 IP。观察仿真窗口中机械臂是否响应运动。</div>
-    </div>
-  </section>
-
-  <!-- ═══════════════ SECTION 4: OpenClaw Skill ═══════════════ -->
-  <section class="section">
-    <div class="section-header">
-      <div class="section-num">04</div>
-      <h2 class="section-title">Mac 端：OpenClaw Skill 配置</h2>
-    </div>
-
-    <div class="step-card">
-      <div class="step-card-title">创建 Skill 目录</div>
-      <div class="code-wrap">
-        <div class="code-header">
-          <div class="code-dot red"></div>
-          <div class="code-dot yellow"></div>
-          <div class="code-dot green"></div>
-          <span class="code-lang">bash</span>
-        </div>
-        <pre>mkdir -p ~/.openclaw/skills/isaaclab-robot</pre>
-      </div>
-      <div class="callout info">
-        <span class="callout-icon">📁</span>
-        <div class="callout-body">OpenClaw 的每个 Skill 是一个独立文件夹，文件夹名即 Skill 名。每个文件夹内必须有一个 <code>SKILL.md</code> 文件。</div>
-      </div>
-    </div>
-
-    <div class="step-card">
-      <div class="step-card-title">编写 SKILL.md</div>
-      <p>在 <code>~/.openclaw/skills/isaaclab-robot/SKILL.md</code> 中写入以下内容：</p>
-      <div class="code-wrap">
-        <div class="code-header">
-          <div class="code-dot red"></div>
-          <div class="code-dot yellow"></div>
-          <div class="code-dot green"></div>
-          <span class="code-lang">markdown</span>
-        </div>
-        <pre>---
-name: isaaclab-robot
-description: 通过 HTTP API 控制 IsaacLab 仿真中的 Franka Panda 机械臂
-emoji: 🦾
----
-
-# IsaacLab Franka 机械臂控制
-
-## 工具 1：control_robot_arm
-
-```python
-import requests
-ROBOT_URL = "http://192.168.1.100:8000"  # ← 换成你的 Windows IP
-
-def control_robot_arm(command_type, target=None, duration=None):
-    """
-    command_type:
-      joint_position — target 为 7 个关节角度（弧度）
-      gripper        — target 为 [0.0~1.0]，0=关闭，1=打开
-      home           — 回到初始安全姿态
-      reset          — 重置仿真环境
-    duration: 运动时长（秒），推荐 1.5~2.0
-    """
-    payload = {"command_type": command_type}
-    if target is not None:   payload["target"] = target
-    if duration is not None: payload["duration"] = duration
-    return requests.post(f"{ROBOT_URL}/command", json=payload, timeout=5).json()
-```
-
-## 工具 2：get_robot_state
-
-```python
-def get_robot_state():
-    """查询机械臂当前关节角度和夹爪状态"""
-    return requests.get(f"{ROBOT_URL}/state", timeout=5).json()
-```
-
-## 操作规范
-1. 发送运动指令前必须先调用 get_robot_state() 了解当前位置
-2. 每个关节每次变化不超过 0.5 弧度，避免剧烈运动
-3. 使用 duration 参数实现平滑运动，推荐 1.5~2.0 秒
-4. 不确定时先执行 home，回到安全姿态</pre>
-      </div>
-    </div>
-
-    <div class="step-card">
-      <div class="step-card-title">Franka Panda 关节说明</div>
-      <div class="table-wrap">
-        <table class="joint-table">
-          <thead>
-            <tr>
-              <th>关节</th>
-              <th>名称</th>
-              <th>功能</th>
-              <th>建议范围（弧度）</th>
-            </tr>
-          </thead>
-          <tbody>
-            <tr><td>J1</td><td>底座旋转</td><td>左右旋转整个手臂</td><td>-2.8 ~ 2.8</td></tr>
-            <tr><td>J2</td><td>肩部俯仰</td><td>控制手臂高低</td><td>-1.7 ~ 1.7</td></tr>
-            <tr><td>J3</td><td>上臂旋转</td><td>上臂绕轴旋转</td><td>-2.8 ~ 2.8</td></tr>
-            <tr><td>J4</td><td>肘部弯曲</td><td>主要弯曲关节（负值=弯曲）</td><td>-3.0 ~ -0.1</td></tr>
-            <tr><td>J5</td><td>前臂旋转</td><td>前臂绕轴旋转</td><td>-2.8 ~ 2.8</td></tr>
-            <tr><td>J6</td><td>腕部弯曲</td><td>腕部上下弯曲</td><td>-0.1 ~ 3.7</td></tr>
-            <tr><td>J7</td><td>腕部旋转</td><td>末端旋转</td><td>-2.8 ~ 2.8</td></tr>
-          </tbody>
-        </table>
-      </div>
-      <div class="callout info">
-        <span class="callout-icon">🏠</span>
-        <div class="callout-body">默认 home 姿态：<code>[0.0, -0.569, 0.0, -2.810, 0.0, 3.037, 0.741]</code></div>
-      </div>
-    </div>
-
-    <div class="step-card">
-      <div class="step-card-title">注册并启动 Skill</div>
-      <div class="code-wrap">
-        <div class="code-header">
-          <div class="code-dot red"></div>
-          <div class="code-dot yellow"></div>
-          <div class="code-dot green"></div>
-          <span class="code-lang">bash</span>
-        </div>
-        <pre><span class="cmt"># 重启 daemon 使 Skill 生效</span>
-openclaw gateway restart</pre>
-      </div>
-    </div>
-  </section>
-
-  <!-- ═══════════════ SECTION 5: 测试 ═══════════════ -->
-  <section class="section">
-    <div class="section-header">
-      <div class="section-num">05</div>
-      <h2 class="section-title">端到端测试</h2>
-    </div>
-
-    <p>OpenClaw 启动后，依次发送以下自然语言指令，观察仿真中机械臂的响应：</p>
-
-    <div class="code-wrap">
-      <div class="code-header">
-        <div class="code-dot red"></div>
-        <div class="code-dot yellow"></div>
-        <div class="code-dot green"></div>
-        <span class="code-lang">自然语言指令</span>
-      </div>
-      <pre><span class="str">"查看机械臂当前状态"</span>
-<span class="str">"把机械臂抬起来"</span>
-<span class="str">"向左转一点"</span>
-<span class="str">"打开夹爪"</span>
-<span class="str">"关闭夹爪"</span>
-<span class="str">"回到初始位置"</span>
-<span class="str">"重置仿真环境"</span></pre>
-    </div>
-  </section>
-
-  <div class="divider"></div>
-
-  <!-- ═══════════════ FAQ ═══════════════ -->
-  <section class="section">
-    <div class="section-header">
-      <div class="section-num">06</div>
-      <h2 class="section-title">常见问题</h2>
-    </div>
-
-    <div class="faq-item">
-      <div class="faq-q" onclick="this.parentElement.classList.toggle('open')">curl 没有响应或超时</div>
-      <div class="faq-a">先用 <code>ping &lt;windows-ip&gt;</code> 确认网络互通。如果 ping 不通，检查两台机器是否在同一局域网段。防火墙入站规则是否已添加 8000 端口也需要确认。</div>
-    </div>
-
-    <div class="faq-item">
-      <div class="faq-q" onclick="this.parentElement.classList.toggle('open')">仿真窗口弹出后机械臂不动</div>
-      <div class="faq-a">先用 curl 直接发指令排查，绕过 OpenClaw 验证服务端是否正常。检查 command_queue 是否满了（默认限制 10 条）。可以在终端观察是否有报错输出。</div>
-    </div>
-
-    <div class="faq-item">
-      <div class="faq-q" onclick="this.parentElement.classList.toggle('open')">action 维度报错</div>
-      <div class="faq-a">不同 IsaacLab 任务的 action_dim 不同（有的是 8，有的是 9）。用 <code>print(env.action_space.shape)</code> 确认实际维度。代码中的 <code>min(len(target), 7, action_dim)</code> 会自动截断，通常能兼容。</div>
-    </div>
-
-    <div class="faq-item">
-      <div class="faq-q" onclick="this.parentElement.classList.toggle('open')">OpenClaw 找不到 Skill</div>
-      <div class="faq-a">确认文件夹名和 <code>SKILL.md</code> 内 frontmatter 的 <code>name</code> 字段一致，并且执行了 <code>openclaw gateway restart</code>。文件路径应为 <code>~/.openclaw/skills/isaaclab-robot/SKILL.md</code>。</div>
-    </div>
-  </section>
-
-  <!-- ═══════════════ EXTENSIONS ═══════════════ -->
-  <section class="section">
-    <div class="section-header">
-      <div class="section-num">07</div>
-      <h2 class="section-title">扩展方向</h2>
-    </div>
-    <p>当前方案跑通了最核心的链路。后续可以在这个基础上继续扩展：</p>
-    <div class="ext-grid">
-      <div class="ext-card">
-        <span class="ext-icon">🤖</span>
-        <div class="ext-title">接入真实机械臂</div>
-        <div class="ext-desc">将 <code>env.step()</code> 替换为真实机械臂的 SDK 调用（如 libfranka），HTTP 接口层完全不需要改动，仿真与真机可以并行运行作为 digital twin。</div>
-      </div>
-      <div class="ext-card">
-        <span class="ext-icon">👁️</span>
-        <div class="ext-title">视觉闭环反馈</div>
-        <div class="ext-desc">在 <code>/state</code> 接口里加入相机图像（Base64 编码），让 Agent 能"看到"场景，实现感知-决策-执行的完整闭环。</div>
-      </div>
-      <div class="ext-card">
-        <span class="ext-icon">📐</span>
-        <div class="ext-title">逆运动学控制</div>
-        <div class="ext-desc">用 IsaacLab 的 <code>DifferentialIKController</code> 替代直接关节控制，支持用自然语言指定末端执行器的三维坐标，更直观。</div>
-      </div>
-    </div>
-  </section>
-
-</div>
-
-<!-- ═══════════════ FOOTER ═══════════════ -->
-<footer class="footer">
-  <div class="footer-logo">位面动力</div>
-  <p>具身智能 · 机器人控制 · 仿真实战</p>
-</footer>
-
-<script>
-  // Intersection Observer for scroll animations
-  const observer = new IntersectionObserver((entries) => {
-    entries.forEach(el => {
-      if (el.isIntersecting) {
-        el.target.style.opacity = '1';
-        el.target.style.transform = 'translateY(0)';
-      }
-    });
-  }, { threshold: 0.1 });
-
-  document.querySelectorAll('.section, .step-card, .ext-card').forEach(el => {
-    el.style.opacity = '0';
-    el.style.transform = 'translateY(24px)';
-    el.style.transition = 'opacity 0.6s ease, transform 0.6s ease';
-    observer.observe(el);
-  });
-</script>
 </body>
 </html>
